@@ -25,6 +25,12 @@ common-template-directories:
 quest-directories:
     - plugins/GeminiNPC/quests
 
+# Settings for the tools NPCs can be given in their persona (tools: [chests]), which let
+# the model ask about the world in the middle of its turn. Gemini models only.
+tools:
+    # how far, in blocks, nearby_chests looks for chests, barrels and other containers
+    chest-radius: 16
+
 # Groups of NPCs, which quests can name instead of a single NPC (e.g. spreads-to: [nuns]).
 # Each member is an NPC's name, or a persona, which puts every NPC with that persona in
 # the group. A YAML persona can also put its NPCs in groups with "groups: [nuns]"; that

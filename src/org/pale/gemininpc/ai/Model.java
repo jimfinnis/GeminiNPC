@@ -15,6 +15,9 @@ import java.time.Duration;
 public class Model {
     public ChatModel model;
     String info;
+    /// Whether NPCs can be given tools (see `NPCTools`). The Gemini API supports them; Gemma under Ollama
+    /// doesn't.
+    public boolean supportsTools = false;
 
     public Model(ConfigurationSection modelSection){
         String modelName = modelSection.getString("model", "gemini-2.0-flash-lite");
@@ -31,10 +34,17 @@ public class Model {
                     .modelName(modelName)
                     .logResponses(true)
                     .timeout(Duration.ofSeconds(timeout))
-                    .responseFormat(ResponseFormat.JSON);
+                    .responseFormat(ResponseFormat.JSON)
+                    // Gemini 3 puts a "thought signature" on each tool call it makes, and refuses the
+                    // follow-up request (with the tool's result) unless it's sent back. These keep it on the
+                    // message in memory and send it. The thinking text itself isn't asked for, so only the
+                    // signature is kept.
+                    .returnThinking(true)
+                    .sendThinking(true);
             if(maxOutput>0)
                 b.maxOutputTokens(maxOutput);
             model = b.build();
+            supportsTools = true;
         } else if(modelName.contains("gemma")) {
             String baseUrl = modelSection.getString("baseUrl", "http://localhost:11434");
             sb.append("Local Ollama model: ").append(modelName).append(", URL: ").append(baseUrl);

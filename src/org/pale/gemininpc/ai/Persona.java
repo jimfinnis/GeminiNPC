@@ -8,6 +8,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.mcmonkey.sentinel.SentinelTrait;
 import org.pale.gemininpc.GeminiNPCTrait;
 import org.pale.gemininpc.Plugin;
+import org.pale.gemininpc.tools.NPCTools;
 import org.pale.gemininpc.utils.TemplateFunctions;
 import org.pale.gemininpc.waypoints.Waypoints;
 
@@ -38,6 +39,15 @@ public class Persona {
     /// The groups of NPCs (used by quests, e.g. `spreads-to: [nuns]`) which every NPC with this persona is in.
     /// From `groups:` in a YAML persona; a plain text persona has none.
     final public List<String> groups = new ArrayList<>();
+
+    /// The tool groups (see `NPCTools`) NPCs with this persona can use to ask about the world, e.g. `chests`.
+    /// From `tools:` in a YAML persona; a plain text persona has none.
+    final public List<String> tools = new ArrayList<>();
+
+    /// Whether NPCs with this persona start conversations: greeting players who arrive, and the occasional
+    /// idle remark. False (`speaks-first: false`) for NPCs that should only answer, such as a quartermaster,
+    /// to save model calls. Always true for a plain text persona.
+    public boolean speaksFirst = true;
 
     /**
      * This method is called once at the start of the plugin to set up the template loader.
@@ -128,6 +138,16 @@ public class Persona {
         this.current_state = yaml.getString("current-state");
 
         groups.addAll(yaml.getStringList("groups"));
+
+        speaksFirst = yaml.getBoolean("speaks-first", true);
+
+        for(String t: yaml.getStringList("tools")){
+            if(NPCTools.names().contains(t))
+                tools.add(t);
+            else
+                Plugin.warn("Persona " + this.name + ": unknown tool group \"" + t + "\"; known ones are "
+                        + String.join(", ", NPCTools.names()));
+        }
         plugin.getLogger().severe("Current state template: "+current_state);
     }
 

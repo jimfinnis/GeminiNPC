@@ -28,6 +28,9 @@ public class Chat {
         private String systemInst = "";
         public ChatBuilder maxMessages(int i) { maxMessages = i; return this;}
         public ChatBuilder systemInstruction(String s){ systemInst = s; return this; }
+        private List<Object> tools = List.of();
+        /// Objects with `@Tool` methods the model can call during a turn (see `NPCTools`).
+        public ChatBuilder tools(List<Object> t){ tools = t; return this; }
         public Chat build(ChatModel m){
             return new Chat(m, this);
         }
@@ -67,10 +70,15 @@ public class Chat {
             this.playerName = playerName;
             memory = MessageWindowChatMemory.withMaxMessages(maxMessages);
             memory.add(SystemMessage.from(systemInst));
-            responder = AiServices.builder(Responder.class)
+            var b = AiServices.builder(Responder.class)
                     .chatMemory(memory)
-                    .chatModel(model)
-                    .build();
+                    .chatModel(model);
+            // The model may call these before replying; AiServices runs them and sends back the results,
+            // and the calls and results stay in this conversation's memory. Limited so a confused model
+            // can't go round in circles.
+            if(!tools.isEmpty())
+                b.tools(tools).maxSequentialToolsInvocations(MAX_TOOL_CALLS);
+            responder = b.build();
         }
     }
 
@@ -88,12 +96,17 @@ public class Chat {
     private final ChatModel model;
     private final int maxMessages;
     private final String systemInst;
+    private final List<Object> tools;
+
+    /// The most tool calls the model may make in one turn.
+    static final int MAX_TOOL_CALLS = 3;
     private final Map<UUID, Conversation> conversations = new LinkedHashMap<>();
 
     private Chat(ChatModel model, ChatBuilder b) {
         this.model = model;
         this.maxMessages = b.maxMessages;
         this.systemInst = b.systemInst;
+        this.tools = b.tools;
     }
 
     /// Get the conversation with a player, starting one if needed, and drop any which are stale.
