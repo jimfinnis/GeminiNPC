@@ -1,7 +1,6 @@
 package org.pale.gemininpc.ai;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.citizensnpcs.api.npc.NPC;
 import org.bukkit.*;
@@ -13,15 +12,17 @@ import org.bukkit.inventory.ItemStack;
 import org.pale.gemininpc.GeminiNPCTrait;
 import org.pale.gemininpc.Plugin;
 import org.pale.gemininpc.plugininterfaces.Sentinel;
+import org.pale.gemininpc.quests.QuestRegistry;
 import org.pale.jcfutils.region.Region;
 import org.pale.jcfutils.region.RegionManager;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
 import java.util.stream.Collectors;
 
-import static org.pale.gemininpc.utils.Json.getDifferences;
 
 /**
  * This builds a JSON object - the context-  that is sent with every message to an NPC.
@@ -45,7 +46,10 @@ public class ContextBuilder {
         this.plugin = trait.plugin;
     }
 
-    public JsonObject getContext() {
+    /// The full context for the NPC as it is now, talking to `partner`. Call this on the main thread,
+    /// since it reads the world and the quest state; `Chat` works out what has changed since each
+    /// conversation last saw it.
+    public JsonObject getContext(UUID partner) {
         Location loc = npc.getStoredLocation();
         World w = Objects.requireNonNull(loc.getWorld());
 
@@ -153,16 +157,36 @@ public class ContextBuilder {
             String s = p.getCurrentState(trait);
             root.addProperty("current-state", (s == null) ? "normal" : s);
         }
+
+        appendQuest(root, partner);
         return root;
     }
 
-    public JsonElement getContextDiffs(){
-        JsonObject root = getContext();
-        // we only send the differences!
-        JsonObject diffs = getDifferences(prevContext,root);
-        prevContext = root;
-        return diffs;
+    /// Add the quest guidance and actions for this NPC talking to the partner, as "quest" and "quest-actions".
+    /// Both are always there, as empty arrays if there are none, because the context diff never reports a
+    /// key being removed: replacing the whole value is how the model learns that something no longer applies.
+    private void appendQuest(JsonObject root, UUID partner) {
+        JsonArray quest = new JsonArray();
+        JsonArray actions = new JsonArray();
+        try {
+            for (String prompt : plugin.getQuests().promptsFor(npc.getId(), partner))
+                quest.add(prompt);
+            // the quest actions the NPC can take now; an array rather than an object, so that a changed
+            // list is always sent whole (the diff of an object would never report an action going away)
+            for (QuestRegistry.OfferedAction a : plugin.getQuests().actionsFor(npc.getId(), partner)) {
+                JsonObject o = new JsonObject();
+                o.addProperty("action", a.name());
+                o.addProperty("description", a.desc());
+                actions.add(o);
+            }
+        } catch (RuntimeException e) {
+            // e.g. a condition that fails at runtime; better no guidance than no reply
+            plugin.getLogger().log(Level.WARNING, "Error getting quest prompts for " + npc.getName(), e);
+        }
+        root.add("quest", quest);
+        root.add("quest-actions", actions);
     }
+
 
     /**
      * Add the inventory as a JSON array to a JsonObject, if we are carrying anything
@@ -238,8 +262,6 @@ public class ContextBuilder {
             }
         }
     }
-
-    JsonObject prevContext = null;
 
     private static Set<Biome> biomesFromStrings(List<String> s) {
         return s.stream()

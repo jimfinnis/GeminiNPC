@@ -2,22 +2,32 @@ package org.pale.gemininpc;
 
 import net.citizensnpcs.api.ai.event.NavigationCancelEvent;
 import net.citizensnpcs.api.ai.event.NavigationCompleteEvent;
+import net.citizensnpcs.api.event.CitizensEnableEvent;
 import net.citizensnpcs.api.event.NPCRightClickEvent;
 import net.citizensnpcs.api.npc.NPC;
 import net.citizensnpcs.trait.ShopTrait;
 import net.citizensnpcs.trait.shop.ItemAction;
 import net.citizensnpcs.trait.shop.NPCShopAction;
 import org.bukkit.ChatColor;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.LecternInventory;
+import org.bukkit.inventory.meta.BookMeta;
+import org.bukkit.inventory.meta.WritableBookMeta;
+import org.pale.gemininpc.quests.triggers.TriggerEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,6 +51,13 @@ public final class ChatEventListener implements Listener {
         p.getServer().getPluginManager().registerEvents(this, p);
     }
 
+    /// Citizens loads its NPCs after the server has started, which is after our quests are loaded, and
+    /// fires this when it's done. Only then can we check the NPC names used in the quests.
+    @EventHandler
+    public void citizensEnabled(CitizensEnableEvent e) {
+        plugin.checkQuestNPCs();
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void monitorChat(final AsyncPlayerChatEvent e) {
         if (e.isAsynchronous()) {
@@ -50,6 +67,64 @@ public final class ChatEventListener implements Listener {
         } else {
             plugin.handleMessage(e.getPlayer(), e.getMessage());
         }
+    }
+
+    /**
+     * Interaction with objects in inventory, which can trigger certain quest events.
+     * @param event
+     */
+    @EventHandler
+    public void interact(PlayerInteractEvent event){
+        Action a = event.getAction();
+        if(a!=Action.RIGHT_CLICK_AIR && a!=Action.RIGHT_CLICK_BLOCK) return;
+
+        if (a == Action.RIGHT_CLICK_BLOCK) {
+            Block b = event.getClickedBlock();
+            // isInteractable is quite a coarse set, so you may need to deal with other stuff.
+            if (b != null && b.getType().isInteractable() && !event.getPlayer().isSneaking()) {
+                return; // block handles the click; book won't open
+            }
+        }
+        // another plugin may have blocked item use
+        if (event.useItemInHand() == Event.Result.DENY) return;
+        // we're clicking with something.
+        ItemStack item = event.getItem();
+        if(item == null)return;
+        switch(item.getType()){
+            // add more types of object here if required
+            case WRITTEN_BOOK, WRITABLE_BOOK -> {
+                if(item.getItemMeta() instanceof WritableBookMeta m){
+                    bookRead(event.getPlayer(), m);
+                }
+            }
+        }
+    }
+
+    /**
+     * Inventory opening can also produce events, e.g. on a lectern reading a book
+     */
+
+    @EventHandler
+    public void inventoryOpen(InventoryOpenEvent event){
+        if(event.getInventory() instanceof LecternInventory inv && event.getPlayer() instanceof Player player){
+            ItemStack item = inv.getItem(0);
+            if(item != null && item.getItemMeta() instanceof WritableBookMeta m){
+                bookRead(player, m);
+            }
+        }
+    }
+
+
+    /**
+     * This actually handles the book reading, it's called from different event handlers because books
+     * can be read in different ways. Quests match a book by its display name (which the JCFUtils plugin
+     * can set with the /jcf dname command) or, for a signed book, its title.
+     */
+    private void bookRead(Player p, WritableBookMeta m){
+        String displayName = m.hasDisplayName() ? m.getDisplayName() : null;
+        // only a written (signed) book has a title; a book and quill doesn't
+        String title = (m instanceof BookMeta book && book.hasTitle()) ? book.getTitle() : null;
+        plugin.fireQuestEvent(p, new TriggerEvent.ReadBook(displayName, title));
     }
 
     /**

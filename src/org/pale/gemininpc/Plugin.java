@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.stream.Stream;
+import java.util.logging.Level;
 
 import net.citizensnpcs.api.npc.NPC;
 import org.bukkit.Bukkit;
@@ -24,6 +25,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
 
 import org.jetbrains.annotations.NotNull;
@@ -33,6 +35,12 @@ import org.pale.gemininpc.ai.Model;
 import org.pale.gemininpc.ai.Persona;
 import org.pale.gemininpc.commands.*;
 import org.pale.gemininpc.plugininterfaces.Sentinel;
+import org.pale.gemininpc.quests.Quest;
+import org.pale.gemininpc.quests.QuestException;
+import org.pale.gemininpc.quests.QuestNPCs;
+import org.pale.gemininpc.quests.QuestRegistry;
+import org.pale.gemininpc.quests.QuestStates;
+import org.pale.gemininpc.quests.triggers.TriggerEvent;
 import org.pale.gemininpc.waypoints.Waypoint;
 import org.pale.gemininpc.waypoints.Waypoints;
 
@@ -80,16 +88,66 @@ public class Plugin extends JavaPlugin implements Listener {
     }
 
     public static void log(String msg) {
-        getInstance().getLogger().info(msg);
+        logger().info(msg);
     }
 
     public static void warn(String msg) {
-        getInstance().getLogger().warning(msg);
+        logger().warning(msg);
+    }
+
+    /// The plugin's logger, or a plain one when the plugin isn't running (in tests, or tools such as
+    /// TestPrompt), so that code which logs can still be used there.
+    private static java.util.logging.Logger logger() {
+        Plugin p = instance;
+        return p != null ? p.getLogger() : java.util.logging.Logger.getLogger("GeminiNPC");
     }
 
     @Override
     public void onDisable() {
+        saveQuestStates();
         getLogger().info("GeminiNPC has been disabled");
+    }
+
+    /// Where quest progress is saved.
+    private Path questStateFile() {
+        return getDataFolder().toPath().resolve("queststate.yml");
+    }
+
+    /// Set if loading the quest state failed, so that we don't save over the file and lose what's in it.
+    private boolean questStateLoadFailed = false;
+
+    /// Load quest progress at startup. If the file can't be read, it's renamed aside, so that saving
+    /// doesn't overwrite it, and everyone starts with no progress.
+    private void loadQuestStates() {
+        Path file = questStateFile();
+        try {
+            for(String w: questStates.load(file))
+                warn("Quest state file: " + w);
+            log("Loaded quest state from " + file);
+        } catch (IOException | InvalidConfigurationException e) {
+            Path aside = file.resolveSibling(file.getFileName() + ".broken-" + System.currentTimeMillis());
+            try {
+                Files.move(file, aside);
+                getLogger().log(Level.SEVERE, "Can't read quest state from " + file
+                        + "; it has been renamed to " + aside + " and quest progress starts empty", e);
+            } catch (IOException e2) {
+                // we couldn't move it either, so make sure we never save over it
+                questStateLoadFailed = true;
+                getLogger().log(Level.SEVERE, "Can't read quest state from " + file + ", or rename it; "
+                        + "quest progress won't be saved until this is fixed", e);
+            }
+        }
+    }
+
+    /// Save quest progress. Call this after anything changes it.
+    public void saveQuestStates() {
+        if(questStateLoadFailed)
+            return;
+        try {
+            questStates.save(questStateFile());
+        } catch (IOException e) {
+            getLogger().log(Level.SEVERE, "Can't save quest state to " + questStateFile(), e);
+        }
     }
 
     public Plugin() {
@@ -144,11 +202,18 @@ public class Plugin extends JavaPlugin implements Listener {
         // the project as config.yml)
         saveDefaultConfig();
 
+        // quest progress; this isn't reloaded by /gemini reload, which keeps what's in memory
+        loadQuestStates();
+
         // register the commands automatically - these are tagged with @Cmd.
         commandRegistry.register(this); // register commands
+        commandRegistry.register(new QuestCommands(this));  // the /gemini quest commands
 
         // register the Actions similarly
         actionRegistry.register(new Actions(this));
+
+        // let quests find NPCs by name or persona
+        QuestNPCs.setDirectory(Plugin::questNPCInfo);
 
         loadConfigAndCreateModel();
 
@@ -180,6 +245,85 @@ public class Plugin extends JavaPlugin implements Listener {
 
     // This is a map of persona name onto the persona string loaded from each file.
     public final Map<String, Persona> personae = new HashMap<>();
+
+    /// Everyone's quest progress. This is kept for the life of the plugin, and handed to each new registry,
+    /// so that a reload doesn't lose it.
+    final QuestStates questStates = new QuestStates();
+
+    /// All the loaded quests. Replaced with a new registry each time the config is loaded.
+    QuestRegistry quests = new QuestRegistry(questStates);
+
+    public QuestRegistry getQuests() {
+        return quests;
+    }
+
+    /// The `npc-groups:` section of config.yml: group name to the names of the NPCs or personae in it. NPCs
+    /// can also join groups through their persona's `groups:`. See `QuestNPCs`.
+    Map<String, List<String>> npcGroups = Map.of();
+
+    /// Warn about NPC names in quests which don't match any NPC. This has to wait until Citizens has loaded
+    /// its NPCs, so it's called when Citizens says it's ready (see `ChatEventListener`) and after a reload,
+    /// rather than when the quests are loaded.
+    /// Tell the quests that something has happened (e.g. a player gave an NPC an item), firing any triggers
+    /// that match in the quests active for the player. Errors are logged rather than thrown, so that a bad
+    /// quest can't break the event handler which called this.
+    public void fireQuestEvent(Player p, TriggerEvent e) {
+        // e.g. "jfinnis read "Helga's Diary""
+        String what = p.getName() + " " + e.describe();
+        try {
+            log("Attempting to fire quest event: " + what);
+            List<String> fired = quests.fire(p, e);
+            if(!fired.isEmpty()) {
+                log("Quest event: " + what + " - fired " + String.join(", ", fired));
+                saveQuestStates();
+            }
+        } catch (RuntimeException ex) {
+            getLogger().log(Level.WARNING, "Error handling quest event: " + what, ex);
+        }
+    }
+
+    /// Run a quest action the LLM chose, for the player the NPC was talking to. Returns false if the action
+    /// isn't one of this NPC's quest actions, so the caller should try the built-in actions; true if it was
+    /// dealt with here, whether it ran or was ignored because it isn't offered now. Errors are logged.
+    public boolean runQuestAction(NPC npc, UUID player, String action) {
+        List<String> log = new ArrayList<>();
+        try {
+            QuestRegistry.ActionOutcome o = quests.runNPCAction(npc.getId(), npc, player,
+                    getServer().getPlayer(player), action, log);
+            if(o == QuestRegistry.ActionOutcome.RAN)
+                saveQuestStates();
+            if(!log.isEmpty())
+                log("Quest action from " + npc.getName() + ": " + String.join(", ", log));
+            return o != QuestRegistry.ActionOutcome.NOT_QUEST_ACTION;
+        } catch (RuntimeException ex) {
+            getLogger().log(Level.WARNING, "Error running quest action " + action + " from " + npc.getName(), ex);
+            return true;    // it was a quest action that failed; don't try it as a built-in one
+        }
+    }
+
+    public void checkQuestNPCs() {
+        var npcs = QuestNPCs.getDirectory().all();
+        for(String w: QuestNPCs.checkConfigGroups(npcGroups, npcs))
+            warn("Config " + w);
+        for(String w: quests.checkNPCs(npcs))
+            warn("Quest file " + w);
+    }
+
+    /// What quests can see of every NPC Citizens knows about, spawned or not. This is how quests find the
+    /// NPCs they name; see `QuestNPCs`.
+    private static List<QuestNPCs.NPCInfo> questNPCInfo() {
+        Plugin plugin = getInstance();
+        List<QuestNPCs.NPCInfo> list = new ArrayList<>();
+        for(NPC npc: CitizensAPI.getNPCRegistry()){
+            GeminiNPCTrait t = getTraitFor(npc);
+            String persona = t==null ? null : t.personaName;
+            Persona p = persona==null ? null : plugin.personae.get(persona);
+            Set<String> groups = QuestNPCs.groupsFor(npc.getName(), persona,
+                    p==null ? List.of() : p.groups, plugin.npcGroups);
+            list.add(new QuestNPCs.NPCInfo(npc.getId(), npc.getName(), persona, groups));
+        }
+        return list;
+    }
     // This is a map of common texts used in the plugin - not common templates; these are just variables
     // and can't contain templates themselves.
     private final Map<String, String> texts = new HashMap<>();
@@ -225,19 +369,21 @@ public class Plugin extends JavaPlugin implements Listener {
             if(!p.isAbsolute()){
                 p = Paths.get(getServer().getWorldContainer().getAbsolutePath(),s);
             }
-            if(!p.toFile().exists()){
-                warn(dirListName+" directory "+s+" does not exist");
-            } else {
-                log(dirListName+" directory: "+p);
+            // a missing directory shouldn't stop the rest of the config loading
+            if(!Files.isDirectory(p)){
+                warn(dirListName+" directory "+p+(Files.exists(p) ? " is not a directory" : " does not exist"));
+                continue;
             }
+            log(dirListName+" directory: "+p);
             try(Stream<Path> entries = Files.list(p)) {
-                // for each file in the directory, run the function
-                entries.forEach(f -> {
-                    String name = f.getFileName().toString();
-                    function.run(name, f);
-                });
+                // for each file in the directory, run the function. Sort them so that the load order
+                // (and so which file wins if two define the same thing) doesn't depend on the filesystem.
+                entries.filter(Files::isRegularFile)
+                        .filter(f -> !f.getFileName().toString().endsWith("~"))  // skip MicroEmacs backup files!
+                        .sorted()
+                        .forEach(f -> function.run(f.getFileName().toString(), f));
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                warn("cannot read "+dirListName+" directory "+p+": "+e.getMessage());
             }
         }
     }
@@ -312,6 +458,58 @@ public class Plugin extends JavaPlugin implements Listener {
                     Persona p = new Persona(name, path);
                     personae.put(p.name, p);
                 });
+
+        // groups of NPCs, used by quests. Members are checked against the NPCs with the quests' NPC names,
+        // in checkQuestNPCs().
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        ConfigurationSection gs = c.getConfigurationSection("npc-groups");
+        if (gs != null) {
+            for (String key : gs.getKeys(false)) {
+                if (gs.isList(key))
+                    groups.put(key, gs.getStringList(key));
+                else
+                    warn("Config npc-groups." + key + " should be a list of NPC or persona names");
+            }
+        }
+        npcGroups = groups;
+
+        // pull in the quests. These go into a new registry, which replaces the old one once they're all
+        // loaded, so a reload starts afresh.
+        Plugin.log("Loading quests!");
+        QuestRegistry newQuests = new QuestRegistry(questStates);
+        processFilesInConfigDirectory(c, "quest-directories",
+                (name, path) -> {
+                    // skip editor backups (e.g. "quest.yml~") and anything else that isn't YAML
+                    if(!name.endsWith(".yml") && !name.endsWith(".yaml"))
+                        return;
+                    // a bad quest file is skipped with a warning, rather than stopping the plugin loading
+                    log("Loading quest " + path);
+                    List<String> warnings = new ArrayList<>();
+                    try {
+                        Quest q = new Quest(path, warnings);
+                        newQuests.add(q, name);     // throws if the ID is already used
+                        log("Loaded quest " + q.id + " from " + name);
+                    } catch (QuestException e) {
+                        warn("Quest file " + name + " not loaded: " + e.getMessage());
+                        if(!e.isExpected())   // probably a bug in the loader rather than in the file
+                            getLogger().log(Level.WARNING, "Unexpected error loading quest " + name, e);
+                    } catch (RuntimeException e) {
+                        getLogger().log(Level.WARNING, "Unexpected error loading quest " + name, e);
+                    } finally {
+                        // log the warnings even if loading failed, since an unknown key may explain the error
+                        for(String w: warnings)
+                            warn("Quest file " + name + ": " + w);
+                    }
+                });
+        // checks that need all the quests loaded
+        for(String w: newQuests.checkRequires())
+            warn("Quest file " + w);
+        for(String w: newQuests.checkActionNames(actionRegistry.names()))
+            warn("Quest file " + w);
+        quests = newQuests;
+        log("Loaded " + quests.size() + " quests");
+        // The quests' NPC names aren't checked here, because when the plugin is first enabled Citizens
+        // hasn't loaded its NPCs yet. See checkQuestNPCs().
 
         // finally pull in the common texts, which are in the "texts" section.
         ConfigurationSection cs = c.getConfigurationSection("texts");
@@ -506,6 +704,8 @@ public class Plugin extends JavaPlugin implements Listener {
         for (String name : personae.keySet()) {
             c.msg("Loaded " + ChatColor.AQUA + " " + name);
         }
+        c.msg("Loaded " + ChatColor.AQUA + quests.size() + ChatColor.RESET + " quests (see the server log for any problems)");
+        checkQuestNPCs();   // Citizens has loaded its NPCs by now
 
         // reinit
         for(NPC npc: chatters){
@@ -695,7 +895,10 @@ public class Plugin extends JavaPlugin implements Listener {
     @Cmd(desc="dump memory to console", cz=true,argc=0)
     public void dumpmem(CallInfo c){
         GeminiNPCTrait t = c.getCitizen();
-        t.chat.dumpMem();
+        if(t.chat==null)
+            c.msg("That NPC hasn't talked to anyone yet");
+        else
+            t.chat.dumpMem();   // every conversation, one per player
     }
 
     @Cmd(desc="show system prompt on console", cz=true, argc=0)
@@ -704,10 +907,26 @@ public class Plugin extends JavaPlugin implements Listener {
         t.plugin.getLogger().info(t.getSystemInstructions());
     }
 
-    @Cmd(desc="show NPC's context object on console", cz=true, argc=0)
+    @Cmd(desc="show NPC's context object on console, as if talking to you or the player named",
+            usage="[PLAYER]", cz=true)
     public void context(CallInfo c){
         GeminiNPCTrait t = c.getCitizen();
-        JsonObject o = t.getContextBuilder().getContext();
+        // the quest guidance depends on who the NPC is talking to; from the console with no player named,
+        // there's no player, so only world quests count
+        UUID partner;
+        try {
+            if(c.getArgs().length>1)
+                throw new QuestException("usage: /gemini context [PLAYER]");
+            Player p = c.getPlayer();
+            partner = c.getArgs().length==1 ? QuestCommands.findPlayer(c.getArgs()[0])
+                    : p==null ? null : p.getUniqueId();
+        } catch (QuestException e) {
+            c.msg(ChatColor.RED + e.getMessage());
+            return;
+        }
+        if(partner==null)
+            c.msg("No player given, so only world quests are included; try /gemini context PLAYER");
+        JsonObject o = t.getContextBuilder().getContext(partner);
         t.plugin.getLogger().info(o.toString());
     }
 
