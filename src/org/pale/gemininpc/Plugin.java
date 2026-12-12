@@ -71,6 +71,9 @@ public class Plugin extends JavaPlugin implements Listener {
     // as opposed to a player
     double defaultNPCRespondProb = 0;
 
+    /// How far, in blocks, the `nearby_chests` tool looks for containers (`tools.chest-radius` in config).
+    public int chestRadius = 16;
+
     private final CommandRegistry commandRegistry = new CommandRegistry(ROOTCMDNAME);
     public final ActionRegistry actionRegistry = new ActionRegistry();
 
@@ -407,6 +410,9 @@ public class Plugin extends JavaPlugin implements Listener {
         removeNewlinesFromPersona = ps.getBoolean("remove-newlines-from-persona", false);
 
         defaultNPCRespondProb = ps.getDouble("default-npc-respond-prob", 0.1);
+
+        // settings for the tools NPCs can use to ask about the world (see NPCTools)
+        chestRadius = c.getInt("tools.chest-radius", 16);
 
         // load the common templates - these can contain template variables themselves {{like}} {{this}}, and
         // can be included in all persona templates with {{include "common_template_name"}}.

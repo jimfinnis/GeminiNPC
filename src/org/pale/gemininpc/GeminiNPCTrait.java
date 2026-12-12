@@ -33,6 +33,7 @@ import org.mcmonkey.sentinel.SentinelTrait;
 import org.pale.gemininpc.ai.Chat;
 import org.pale.gemininpc.ai.ContextBuilder;
 import org.pale.gemininpc.ai.Persona;
+import org.pale.gemininpc.tools.NPCTools;
 import org.pale.gemininpc.commands.CallInfo;
 import org.pale.gemininpc.utils.TemplateFunctions;
 import org.pale.gemininpc.utils.TransientNotification;
@@ -192,11 +193,17 @@ public class GeminiNPCTrait extends Trait {
      * updateInfrequentRecently allows.
      */
     public void updateInfrequent() {
-        if(updateInfrequentRecently.active()) {
+        if(updateInfrequentRecently.active() || !speaksFirst()) {
             return;
         }
         updateInfrequentRecently.set(null);
         respondTo(null, "(you look around)");
+    }
+
+    /// Whether this NPC starts conversations (greetings and idle remarks), from its persona's `speaks-first`.
+    boolean speaksFirst() {
+        Persona p = plugin.personae.get(personaName);
+        return p==null || p.speaksFirst;
     }
 
     // we can set one of these up to be called when navigation completes (or fails)
@@ -599,10 +606,22 @@ public class GeminiNPCTrait extends Trait {
             if(plugin.showSystemInstructions)
                 Plugin.log("System instruction for "+npc.getName()+" is "+ systemInstruction);
 
+            // the tools the persona gives this NPC, if the model can use them
+            List<Object> tools = List.of();
+            Persona p = plugin.personae.get(personaName);
+            if(p!=null && !p.tools.isEmpty()){
+                if(plugin.model.supportsTools)
+                    tools = NPCTools.create(this, p.tools);
+                else
+                    Plugin.warn("NPC " + npc.getName() + ": persona " + personaName + " has tools, but model "
+                            + plugin.model + " can't use them, so it gets none");
+            }
+
             // create new chat.
             chat = Chat.builder()
                     .maxMessages(30)
                     .systemInstruction(systemInstruction)
+                    .tools(tools)
                     .build(plugin.model.model);
 
             log_debug("NPC " + npc.getFullName() + " has been created with model " + plugin.model);
@@ -780,8 +799,9 @@ public class GeminiNPCTrait extends Trait {
                     log_debug("Greet: " + p.getName() + ", recently seen: " + xx);
                 }
 
-                // if we haven't seen this player recently
-                if (!recentlySeenPlayers.has(p.getName())) {
+                // if we haven't seen this player recently, and we're the kind of NPC that speaks first.
+                // They're still tracked if not, so a persona change doesn't greet everyone already here.
+                if (!recentlySeenPlayers.has(p.getName()) && speaksFirst()) {
                     // greet them by passing a special input to respondTo
                     respondTo(p, "(enters)");
                 }
@@ -850,6 +870,7 @@ public class GeminiNPCTrait extends Trait {
                 c.msg("  Groups: " + String.join(", ", i.groups()));
         }
         c.msg("  NPC respond probability: "+npcRespondProb);
+        c.msg("  Speaks first (greetings, idle remarks): "+speaksFirst());
         c.msg("  Waypoints:");
         for (String name : waypoints.getWaypointNames()) {
             try {

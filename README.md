@@ -125,6 +125,18 @@ template-values:
 # single NPC, e.g. to give all the nuns a prompt, or to spread a rumour to them. Optional.
 
 groups: [nuns]
+
+# Tools the NPC can use to ask about the world before it replies (see "Tools"). Optional.
+
+tools: [chests]
+
+# Whether the NPC starts conversations: greeting a player who comes within 8 blocks and hasn't
+# been near for a minute, and the occasional unprompted remark when a player is near. Set it to
+# false for NPCs that should only answer (when spoken to, given things, attacked and so on),
+# such as a quartermaster players visit often; each greeting is a call to the model. Optional;
+# the default is true, as it is for plain text personae.
+
+speaks-first: true
 ```
 
 A plain text persona can't list groups, so they can also be set in `config.yml`, where each member is an NPC's
@@ -378,6 +390,30 @@ which means that there is a 10% chance that an NPC will respond to another NPC's
 
 This can be changed to each NPC with the '/gemini setrespond <probability>' command, where the probability is a
 number between 0 and 1.
+
+## Tools
+
+Actions (below) are things an NPC does *with* its reply. Tools are the other way round: the model can call one
+in the middle of its turn to ask the server about the world, gets the answer back, and only then writes its
+reply. So an NPC can look before it speaks, rather than being limited to what's in its context.
+
+An NPC gets the tool groups its YAML persona lists under `tools:`. There's one so far:
+
+* `chests` gives the `nearby_chests` tool, which lists what's in the chests, barrels and other containers
+  within `tools.chest-radius` blocks of the NPC (default 16): for each, its type, where it is (at a waypoint the
+  NPC knows if one is within 4 blocks, else a direction and distance), the text of any signs labelling it, and
+  its contents with stacks added up. A label is a sign directly above the container, one above it and one block
+  out from its front (for containers that face a way, such as chests and barrels), or a wall sign fixed to any
+  side of it; both sides of a sign are read. Double chests count once, with the labels of both halves; at most
+  the nearest 20 are listed. See `personae/quartermaster.yml`.
+
+Each tool call is logged ("NPC Quartermaster used nearby_chests: 4 containers"), and the call and its result
+stay in the conversation's memory, so `/gemini dumpmem` shows them. The model may make at most 3 tool calls in
+a turn. Each costs another request to the model, so a reply that uses a tool takes longer.
+
+Tools need a Gemini model: with Gemma under Ollama, an NPC whose persona has tools gets none, and a warning is
+logged when its conversation starts. The persona text should say when to use a tool, e.g. "When asked what's
+in the stores, look in the chests around you before answering; never guess."
 
 ## Actions
 
