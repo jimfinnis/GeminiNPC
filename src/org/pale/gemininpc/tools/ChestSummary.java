@@ -72,15 +72,4 @@ public class ChestSummary {
     public static String materialName(String material) {
         return material.toLowerCase(Locale.ROOT).replace('_', ' ');
     }
-
-    private static final String[] DIRECTIONS =
-            {"south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east"};
-
-    /// The compass direction of an offset in Minecraft's coordinates, where north is -z and east is +x.
-    public static String direction(double dx, double dz) {
-        // the angle from south (+z), turning towards west (-x), as Minecraft measures yaw
-        double angle = Math.toDegrees(Math.atan2(-dx, dz));
-        int i = (int) Math.round(((angle % 360) + 360) % 360 / 45.0) % 8;
-        return DIRECTIONS[i];
-    }
 }

@@ -23,6 +23,7 @@ public class NPCTools {
     private static final Map<String, Function<GeminiNPCTrait, Object>> GROUPS = new LinkedHashMap<>();
     static {
         GROUPS.put("chests", ChestTools::new);
+        GROUPS.put("regions", RegionTools::new);
     }
 
     /// The names of the tool groups.
