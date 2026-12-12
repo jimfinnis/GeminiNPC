@@ -141,7 +141,7 @@ public class ChestTools {
             return "right beside you";
         double dy = at.getY() - npc.getY();
         String height = dy > 2 ? ", above you" : dy < -2 ? ", below you" : "";
-        return Math.round(distance) + " blocks " + ChestSummary.direction(at.getX() - npc.getX(),
+        return Math.round(distance) + " blocks " + Directions.compass(at.getX() - npc.getX(),
                 at.getZ() - npc.getZ()) + height;
     }
 }

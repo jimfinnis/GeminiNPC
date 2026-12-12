@@ -85,15 +85,4 @@ public class ChestSummaryTest {
     void materialNames() {
         assertEquals("iron ingot", ChestSummary.materialName("IRON_INGOT"));
     }
-
-    @Test
-    void directions() {
-        // Minecraft: north is -z, east is +x
-        assertEquals("north", ChestSummary.direction(0, -5));
-        assertEquals("south", ChestSummary.direction(0, 5));
-        assertEquals("east", ChestSummary.direction(5, 0));
-        assertEquals("west", ChestSummary.direction(-5, 0));
-        assertEquals("north-east", ChestSummary.direction(5, -5));
-        assertEquals("south-west", ChestSummary.direction(-5, 5));
-    }
 }

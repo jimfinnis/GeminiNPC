@@ -406,6 +406,18 @@ An NPC gets the tool groups its YAML persona lists under `tools:`. There's one s
   out from its front (for containers that face a way, such as chests and barrels), or a wall sign fixed to any
   side of it; both sides of a sign are read. Double chests count once, with the labels of both halves; at most
   the nearest 20 are listed. See `personae/quartermaster.yml`.
+* `regions` gives two tools for the named places (JCFUtils regions) in the NPC's world, so it can give
+  directions:
+  * `list_places` lists them, nearest first, each with roughly which way and how far it is from the NPC (or
+    that the NPC is in it). At most the nearest 40 are listed.
+  * `directions_to_place` takes a place's name and gives its description (or, if the region has none, tells
+    the NPC it knows nothing more about the place, so it doesn't make something up), and the direction and distance to
+    its nearest edge and to its middle, including whether it's well above or below. Case and a leading "the"
+    are ignored, and part of a name will do if it matches only one place.
+
+  Regions linked together in JCFUtils count as one place, with the name of the region they're linked to, and
+  regions with the same name are taken to be one place. Unnamed regions are left out. Directions are from
+  where the NPC stands, which is near enough where the player asking is. See `personae/guide.yml`.
 
 Each tool call is logged ("NPC Quartermaster used nearby_chests: 4 containers"), and the call and its result
 stay in the conversation's memory, so `/gemini dumpmem` shows them. The model may make at most 3 tool calls in
