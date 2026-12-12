@@ -95,8 +95,8 @@ public class QuestRegistry {
     ///
     /// Quests which are active or complete for the player both count; only quests which haven't started
     /// give nothing. Complete quests count so that a stage reached by the very fact that completes the
-    /// quest (e.g. Lofgar once he's revealed, in the example) still gets its prompt, and so that NPCs go on
-    /// knowing how a quest ended.
+    /// quest (e.g. Angren once he admits he is Lofgar, in the example) still gets its prompt, and so that
+    /// NPCs go on knowing how a quest ended.
     /// @param npcId the Citizens ID of the NPC
     /// @param player who the NPC is talking to; world quests use the world's state whoever it is. If null
     ///               (no player, e.g. from the console), only world quests give prompts.
@@ -237,28 +237,39 @@ public class QuestRegistry {
     /// The active quests are found before any triggers run, so a quest which only becomes active because
     /// this event completed another one doesn't also see the event.
     public List<String> fire(Player p, TriggerEvent e){
-        UUID player = p.getUniqueId();
+        UUID player = p.getUniqueId();  // each player has a unique UUID
+        // create a new hashmap which maps quests to active instances
+        // of that quest for this player.
         Map<Quest, Instance> active = new LinkedHashMap<>();
         for(Quest q: quests.values()){
+            // get any active instance for the player, and add to the map.
+            // There's probably a clever way to do this.
             Instance inst = activeInstance(q, player);
             if(inst!=null)
                 active.put(q, inst);
         }
+        // Now go over all the active instances for the player, and check all the
+        // quest triggers. Keep a list of those which have fired for debugging purposes,
+        // which we return.
         List<String> fired = new ArrayList<>();
         for(var entry: active.entrySet()){
             Quest q = entry.getKey();
             Instance inst = entry.getValue();
             boolean changed = false;
+            // check all the quest's triggers; use a for-loop rather than a foreach
+            // so we can add the index to the output.
             for(int i=0; i<q.triggers.size(); i++){
+                // this will test and run the trigger if its conditions hold.
                 if(q.triggers.get(i).check(inst, p, e)){
                     fired.add(q.id + " triggers #" + (i+1));
                     changed = true;
                 }
             }
+            // if a quest fired, we check to see if the quest has completed.
             if(changed && checkCompletion(q, inst))
-                fired.add(q.id + " completed");
+                fired.add(q.id + " completed"); // and record if so.
         }
-        return fired;
+        return fired;   // return the list.
     }
 
     /// Check that every quest's `requires` names a quest which exists. Call this once all the quests are

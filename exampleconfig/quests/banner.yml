@@ -4,6 +4,14 @@ title: The Ominous Banner
 scope: player
 requires: []  # previous quests
 
+# Quoting: text needs no quotes in YAML unless it would be misread. Quote it
+# (with "...") if it contains ": " or " #", starts with one of [ { " ' & * ! | > % @ `,
+# or is a word or number YAML would read as something else (yes, no, true,
+# null, 1.5). For long text, use ">-" as the prompts below do: the following
+# indented lines are joined into one line, and need no quotes at all. The
+# quotes in the triggers' on: lines are different: they're part of the trigger,
+# to show where a name with spaces begins and ends.
+
 # these are the quest's variables; at the moment they are just booleans
 # but later we may introduce (say) counters.
 facts:
@@ -25,7 +33,10 @@ facts:
         text: It is whispered that Helga hung the banner on the walls.
   helga_confessed: {}
   knows_lofgar: {}
+  helga_opened_up: {}
+  chanter_knows_father: {}
   lofgar_revealed: {}
+  lofgar_confessed: {}
 
 # These are deterministic actions detected by the engine, with no LLM
 # checks required. Each has a condition (on:) and a list of actions
@@ -55,6 +66,12 @@ triggers:
 # (e.g. knows_lofgar: they read Helga's diary). So don't tell the NPC what the
 # player did; tell it what it knows, and how to react if the player shows they
 # know it ("If the player tells you..."). Otherwise the NPC magically knows.
+#
+# So when an NPC learns something, or owns up to it, give it an action that
+# sets a fact (helga_confessed, helga_opened_up, chanter_knows_father), and a
+# stage after it that says what the NPC now knows. Only the LLM knows what was
+# said, and a conversation is forgotten after 30 minutes unused, but a fact is
+# kept.
 participants:
   ladychanter:
     - when: not banner_recovered
@@ -68,36 +85,64 @@ participants:
         The player may have found out who hung the banner. If they tell you it
         was Helga, you're shocked, but you suspect there's more to it. Helga
         keeps a chest in her room; ask the player to look in it.
-    - when: knows_lofgar and not lofgar_revealed
+    # She doesn't know what the diary says until the player tells her, so it
+    # isn't in her prompt until then, and she can't blurt it out.
+    - when: knows_lofgar and not chanter_knows_father
       prompt: >-
-        Helga's diary, in the chest in her room, says that her father is a
-        pillager called Lofgar. If the player tells you this, you'll help Helga
-        however you can; suggest they ask Doctor Prunesquallor, who knows
-        everyone's history.
+        Helga keeps a chest in her room, and you don't know what's in it. If the
+        player tells you they've found something there about Helga's father,
+        you'll help Helga however you can; suggest they ask Doctor
+        Prunesquallor, who knows everyone's history.
+      actions:
+        learn_about_father:
+          desc: You respond to the player telling you that Helga's father is a pillager called Lofgar
+          do:
+            - set: chanter_knows_father
+    - when: chanter_knows_father
+      prompt: >-
+        The player has told you that Helga's diary says her father is a
+        pillager called Lofgar. You'll help Helga however you can, and you've
+        suggested they ask Doctor Prunesquallor, who knows everyone's history.
   helga:
+    # Helga's reason is only in her prompt once the player could know it
+    # (knows_lofgar: they've read her diary). Until she's told the player, her
+    # first stage and her knows_lofgar stage can both apply, so the first
+    # mustn't forbid her ever telling it.
     - when: not helga_confessed
       prompt: >-
         You secretly find the pillagers exciting. One night you hung a pillager
         banner on the convent walls, and nobody knows. You had a reason, which
-        you will never tell anyone. If you are accused with good reason, confess
-        to hanging the banner, but not your reason.
+        you keep to yourself. If you are accused with good reason, confess to
+        hanging the banner.
       actions:
         confess:
-          desc: "You admit to the player that you hung the banner"
+          desc: You admit to the player that you hung the banner
           do:
             - set: [helga_confessed, helga_exposed]
     - when: helga_confessed and not knows_lofgar
       prompt: >-
         You have admitted hanging the banner, but you won't say why, however
         you're asked.
-    - when: knows_lofgar
+    - when: knows_lofgar and not helga_opened_up
       prompt: >-
         Your reason, which you wrote in your diary: a book left behind by the
         pillagers after their latest raid told you that your father is a
         pillager called Lofgar, and you hung the banner hoping to draw the
-        pillagers back, and him with them. If the player shows they know about
-        your father, stop hiding it: you're contrite about endangering the
-        convent, and desperate to find him.
+        pillagers back, and him with them. Keep this hidden unless the player
+        shows they know about your father; then stop hiding it, even if you
+        haven't admitted hanging the banner. You're contrite about endangering
+        the convent, and desperate to find him.
+      actions:
+        tell_about_father:
+          desc: You tell the player that your father is Lofgar, and that you hung the banner to draw him back
+          do:
+            - set: [helga_opened_up, helga_confessed, helga_exposed]
+    - when: helga_opened_up
+      prompt: >-
+        You have told the player everything: a book left by the pillagers told
+        you that your father is a pillager called Lofgar, and you hung the
+        banner hoping to draw the pillagers back, and him with them. You're
+        contrite about endangering the convent, and desperate to find him.
   prune:
     - when: banner_recovered
       prompt: >-
@@ -107,10 +152,10 @@ participants:
         walls, you realise it may be what you saw Helga carrying.
       actions:
         tell_about_helga:
-          desc: "You tell the player you saw Helga by the walls at night with something rolled up"
+          desc: You tell the player you saw Helga by the walls at night with something rolled up
           do:
             - set: [prune_consulted, helga_exposed]
-    - when: knows_lofgar
+    - when: knows_lofgar and not lofgar_revealed
       prompt: >-
         You keep a secret: Angren, the keeper of the tombs, was once a pillager
         chieftain called Lofgar. He told you his story long ago, and you will
@@ -118,20 +163,39 @@ participants:
         they show they know it, you may tell them that Angren is Lofgar.
       actions:
         reveal_angren:
-          desc: "You tell the player that Angren the tomb-keeper is Lofgar"
+          desc: You tell the player that Angren the tomb-keeper is Lofgar
           do:
             - set: lofgar_revealed
-  lofgar:
     - when: lofgar_revealed
       prompt: >-
-        Your secret is out: you are really Lofgar, once a chieftain of the
-        pillagers. You found love with a local woman and fled your comrades. You
-        had a baby girl together, then your lover died of a sudden sickness. Your
-        comrades nearly found you, so you left your daughter with a travelling
-        merchant, knowing she could never be safe with you, and travelled far,
-        to the castle, where you became Angren. Only Prunesquallor knew, and he
-        has now told the player. You're wary, but ache to know if your daughter
-        lives.
+        You have told the player that Angren, the keeper of the tombs, was once
+        the pillager chieftain Lofgar. You hope you did right by him.
+  # Angren only learns he's been found out when the player calls him out:
+  # lofgar_revealed means Prunesquallor told the player, which Angren didn't
+  # see. So his secret is in his prompt from then on, but he denies it until
+  # the player shows they know, and his story comes once he's admitted it.
+  lofgar:
+    - when: lofgar_revealed and not lofgar_confessed
+      prompt: >-
+        You have a secret: you are really Lofgar, once a chieftain of the
+        pillagers, who fled them long ago and became Angren. Only Prunesquallor
+        knows. Deny it, and don't mention the name yourself. But if the player
+        shows they know you are Lofgar, stop denying it and admit who you are.
+      actions:
+        admit_lofgar:
+          desc: You admit to the player that you are Lofgar
+          do:
+            - set: lofgar_confessed
+    - when: lofgar_confessed
+      prompt: >-
+        You have admitted to the player that you are really Lofgar, once a
+        chieftain of the pillagers. You found love with a local woman and fled
+        your comrades. You had a baby girl together, then your lover died of a
+        sudden sickness. Your comrades nearly found you, so you left your
+        daughter with a travelling merchant, knowing she could never be safe
+        with you, and travelled far, to the castle, where you became Angren.
+        You're wary, but ache to know if your daughter lives.
+
 
 # Used to help the player track objectives. Implementation is low-priority.
 objectives:
@@ -141,10 +205,13 @@ objectives:
     done: helga_exposed
   - text: Uncover Helga's secret
     done: knows_lofgar
+  - text: Find Lofgar
+    done: lofgar_confessed
 
-# Implementation of completion testing is low-priority.
-
-complete-when: lofgar_revealed
+# The quest is complete once Angren admits he's Lofgar. It mustn't complete
+# before then: a complete quest offers no actions, so admit_lofgar would never
+# be offered.
+complete-when: lofgar_confessed
 on-complete:
   - give: PAPER
   - start: reunion

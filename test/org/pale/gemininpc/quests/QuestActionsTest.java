@@ -110,14 +110,50 @@ public class QuestActionsTest {
     }
 
     @Test
-    void actionCanCompleteTheQuest() {
+    void helgaCanTellAboutHerFatherWithoutConfessingFirst() {
+        // the player read the diary before accusing her: both stages apply, so both actions are offered
         debug.set(alice, "banner", "knows_lofgar", "true");
+        assertEquals(List.of("confess", "tell_about_father"), offered(HELGA, alice));
+        // telling about her father owns up to the banner too
+        assertEquals(QuestRegistry.ActionOutcome.RAN, run(HELGA, alice, "tell_about_father"));
+        assertEquals(Value.TRUE, fact(alice, "helga_confessed"));
+        assertEquals(Value.TRUE, fact(alice, "helga_exposed"));
+        assertEquals(List.of(), offered(HELGA, alice));
+        assertTrue(reg.promptsFor(HELGA, alice).getFirst().startsWith("You have told the player everything"));
+    }
+
+    @Test
+    void ladyChanterLearnsAboutTheFatherFromThePlayer() {
+        debug.set(alice, "banner", "knows_lofgar", "true");
+        // she's offered the action, but her prompt doesn't give away what the diary says
+        assertEquals(List.of("learn_about_father"), offered(LADY_CHANTER, alice));
+        for (String p : reg.promptsFor(LADY_CHANTER, alice))
+            assertFalse(p.contains("Lofgar"), p);
+        run(LADY_CHANTER, alice, "learn_about_father");
+        assertTrue(reg.promptsFor(LADY_CHANTER, alice).stream().anyMatch(p -> p.contains("Lofgar")));
+        assertEquals(List.of(), offered(LADY_CHANTER, alice));
+    }
+
+    @Test
+    void revealingAngrenOffersHisAdmission() {
+        debug.set(alice, "banner", "knows_lofgar", "true");
+        assertEquals(List.of(), offered(ANGREN, alice));
         assertEquals(QuestRegistry.ActionOutcome.RAN, run(PRUNE, alice, "reveal_angren"));
-        assertTrue(reg.isComplete(reg.get("banner"), alice));
-        assertEquals(List.of("banner action reveal_angren", "banner completed"), log);
-        // a complete quest offers no actions
+        assertFalse(reg.isComplete(reg.get("banner"), alice));
+        assertEquals(List.of("admit_lofgar"), offered(ANGREN, alice));
+        // Prunesquallor has told, so isn't offered it again
         assertEquals(List.of(), offered(PRUNE, alice));
-        assertEquals(QuestRegistry.ActionOutcome.NOT_OFFERED, run(PRUNE, alice, "reveal_angren"));
+    }
+
+    @Test
+    void actionCanCompleteTheQuest() {
+        debug.set(alice, "banner", "lofgar_revealed", "true");
+        assertEquals(QuestRegistry.ActionOutcome.RAN, run(ANGREN, alice, "admit_lofgar"));
+        assertTrue(reg.isComplete(reg.get("banner"), alice));
+        assertEquals(List.of("banner action admit_lofgar", "banner completed"), log);
+        // a complete quest offers no actions
+        assertEquals(List.of(), offered(ANGREN, alice));
+        assertEquals(QuestRegistry.ActionOutcome.NOT_OFFERED, run(ANGREN, alice, "admit_lofgar"));
     }
 
     @Test

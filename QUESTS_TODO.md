@@ -195,8 +195,8 @@ throw.
           `ContextBuilder.getContext(partner)` adds it as `"quest": [...]`, and a rule in the
           `common` template explains it. Prompts come from quests that are active or complete
           for the player (only quests not yet started give nothing), so that a stage reached
-          by the fact that completes a quest (Lofgar's, in `banner.yml`) still gets its
-          prompt. Tested in game: after the banner is given, the Lady Chanter's guidance
+          by the fact that completes a quest (Angren admitting he is Lofgar, in
+          `banner.yml`) still gets its prompt. Tested in game: after the banner is given, the Lady Chanter's guidance
           changes and Prunesquallor tells what he saw. `/gemini context` shows the context as
           if the NPC were talking to you.
     - [ ] 3. Offering quest actions and dispatching them to the partner's state, then saving.
@@ -213,11 +213,11 @@ throw.
         of the same name. Config members that match no NPC are warned about too. `nun.yml`,
         `helga.yml` and `ladychanter.yml` are in `nuns`. `/gemini quest groups` lists them,
         and `/gemini info` shows an NPC's groups. The `nuns` group works in game (the rumour
-        reaches Frieda); the two commands are untested.
+        reaches Frieda), and so do `/gemini quest groups` and `/gemini info`.
   - [x] **`group(name)` template function**, giving the members' names (sorted, colour
         stripped). The three nun personae use `exclude(group("nuns"),name)` instead of the
-        `nuns:` list, which is gone from `special/nuns.yml`. Not yet tested in game: check
-        with `/gemini reload` that each nun's persona lists the other five.
+        `nuns:` list, which is gone from `special/nuns.yml`. Tested in game: each nun's
+        persona lists the other five.
   - [x] Whose state a rumour comes from: decided (2026-10-17) on the state used for the
         conversation, so in a player quest only the player who made the fact true hears it,
         and in a world quest everyone does. A per-rumour `scope: world`, letting one player's
@@ -287,6 +287,26 @@ built by reflection.
       instruction: if your reply does what an action describes, you MUST name it in the same
       reply, and never one without the other. The likely failure is still the NPC revealing
       something in its text but leaving `action` empty (see "Recovering from a missed action").
+- [x] **Angren admits it himself.** `lofgar_revealed` only means Prunesquallor told the
+      player, which Angren didn't see, so it no longer gives him his story. From then on his
+      prompt says he's secretly Lofgar and to deny it until the player shows they know; his
+      `admit_lofgar` action sets `lofgar_confessed`, which brings his story and completes the
+      quest. `complete-when` moved to `lofgar_confessed`, since a complete quest offers no
+      actions. Prunesquallor gets a stage for having told, so he isn't offered
+      `reveal_angren` again.
+  - [ ] Test in game: Prunesquallor's `reveal_angren`, Angren denying it until called out,
+        then `admit_lofgar` and the quest completing.
+- [x] **What NPCs learn is kept as facts.** A trigger fact records what the player did, which
+      no NPC saw; only the LLM knows what was said, and a conversation is forgotten after 30
+      minutes unused. So each time an NPC learns or owns up to something there's an action
+      setting a fact, and a stage after it saying what the NPC knows:
+      - Helga's `tell_about_father` sets `helga_opened_up` (and `helga_confessed`, since it
+        owns up to the banner too). Her first stage no longer says she'll never tell her
+        reason, which contradicted her `knows_lofgar` stage when both applied.
+      - The Lady Chanter's `knows_lofgar` stage no longer says what the diary says; her
+        `learn_about_father` sets `chanter_knows_father`, and the stage after it has the
+        details.
+  - [ ] Test in game.
 - [ ] **Only one action per reply.** `Chat.Response.action` is a single string, so a reply
       that needs a quest action and a built-in one (e.g. Helga confesses and hands over an
       item) loses one of them. Since quest actions are what move the story on, make `action`
@@ -327,6 +347,23 @@ built by reflection.
 
 ## Later / low priority
 
+- [ ] **Persisting conversations (open question, 2026-11-15).** Conversations are forgotten
+      after 30 minutes unused and on restart, so anything a quest depends on must be a fact
+      (see "What NPCs learn is kept as facts"); this is only about NPCs remembering chat.
+      No approach is clearly right yet. The options considered:
+  - Save each conversation's messages. Problems: the memory is a 30-message window anyway;
+    the system prompt is stored as its first message, so save only the user/AI messages and
+    put the current one back on load, or persona edits won't apply; the NPC won't know time
+    has passed, so add a note on resuming (ties in with the repeated greeting); `prevContext`
+    must start empty so the full context is sent; old contexts and `"quest"` lists stay in
+    the history; `/gemini quest reset` would leave NPCs remembering what the facts undo, so
+    it should clear the player's conversations; saving must take each conversation's lock,
+    with a temp file and a corrupt file kept aside as for `queststate.yml`; and it still
+    needs an expiry, in days.
+  - Summarise a conversation when it's dropped, with one extra LLM call, and keep the note
+    per NPC and player for its system prompt. Smaller, and unaffected by persona changes or
+    old contexts, but it costs a call and the summary can be wrong.
+
 - [ ] Objectives: show the player their current objectives, through a command, a book or the
       scoreboard.
 - [ ] Completion: `QuestRegistry.checkCompletion` marks a quest complete when its
@@ -337,6 +374,9 @@ built by reflection.
 - [x] The `x` placeholder for facts with no data. The example now uses `fact: {}` instead.
 - [ ] YAML quoting: a condition that starts with a quote, `[`, `{`, `*`, `&`, `!` or `#`, or
       contains `: `, must have the whole value quoted. Document this in the README.
+      A comment near the top of `banner.yml` now explains when quotes are needed (and that
+      the quotes in `on:` lines belong to the trigger); its `desc:` values lost their
+      needless quotes. The README section on quests should say the same.
 - [ ] README section on quests: file format, the expression language, triggers and actions.
       Include how to write NPCs for a quest: the persona holds only the NPC's public face and
       cover stories, and each secret goes in the stage prompt where the NPC may use it,

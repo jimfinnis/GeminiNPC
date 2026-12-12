@@ -104,10 +104,23 @@ public class QuestPromptsTest {
 
     @Test
     void completedQuestStillGivesPrompts() {
-        // revealing Lofgar completes the quest; Angren must still get his prompt
-        set(alice, "lofgar_revealed");
+        // Angren admitting he is Lofgar completes the quest; he must still get his prompt
+        set(alice, "lofgar_confessed");
         assertTrue(reg.isComplete(reg.get("banner"), alice));
-        assertPrompts(reg.promptsFor(ANGREN, alice), "Your secret is out");
+        assertPrompts(reg.promptsFor(ANGREN, alice), "You have admitted to the player that you are really Lofgar");
+    }
+
+    @Test
+    void angrenKeepsHisSecretUntilCalledOut() {
+        // before Prunesquallor tells, Angren has nothing; once he has, Angren has the secret but not his story,
+        // since he didn't see Prunesquallor tell
+        assertPrompts(reg.promptsFor(ANGREN, alice));
+        set(alice, "lofgar_revealed");
+        assertFalse(reg.isComplete(reg.get("banner"), alice));
+        assertPrompts(reg.promptsFor(ANGREN, alice), "You have a secret: you are really Lofgar");
+        assertFalse(reg.promptsFor(ANGREN, alice).getFirst().contains("daughter"));
+        // and Prunesquallor remembers telling, rather than still deciding whether to
+        assertPrompts(reg.promptsFor(PRUNE, alice), "You have told the player that Angren");
     }
 
     @Test
@@ -134,7 +147,7 @@ public class QuestPromptsTest {
                 """);
         reg.add(new Quest(p, new ArrayList<>()), "sequel.yml");
         assertPrompts(reg.promptsFor(PRUNE, alice));
-        set(alice, "lofgar_revealed");      // completes banner, so the sequel starts
+        set(alice, "lofgar_confessed");     // completes banner, so the sequel starts
         assertTrue(reg.promptsFor(PRUNE, alice).contains("Sequel prompt"));
     }
 

@@ -52,10 +52,11 @@ public class QuestLoadTest {
         assertEquals("The Ominous Banner", q.title);
         assertTrue(q.player_only);
         assertEquals(Set.of("banner_recovered", "prune_consulted", "helga_exposed", "helga_confessed",
-                "knows_lofgar", "lofgar_revealed"), q.facts.keySet());
+                "helga_opened_up", "chanter_knows_father",
+                "knows_lofgar", "lofgar_revealed", "lofgar_confessed"), q.facts.keySet());
         assertEquals(2, q.triggers.size());
         assertEquals(Set.of("ladychanter", "helga", "prune", "lofgar"), q.npcData.keySet());
-        assertEquals(4, q.npcData.get("ladychanter").conditions.size());
+        assertEquals(5, q.npcData.get("ladychanter").conditions.size());
 
         List<Fact.Rumour> rumours = q.getFact("helga_exposed").rumours;
         assertEquals(1, rumours.size());
@@ -72,7 +73,7 @@ public class QuestLoadTest {
         assertEquals(1, reveal.actions().size());
         assertEquals("You tell the player that Angren the tomb-keeper is Lofgar", reveal.desc());
 
-        assertEquals(3, q.objectives.size());
+        assertEquals(4, q.objectives.size());
         assertEquals("Retrieve the banner from the convent walls", q.objectives.getFirst().text());
         assertNotNull(q.completeWhen);
     }
