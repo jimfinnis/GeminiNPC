@@ -15,7 +15,7 @@ public class ChestSummary {
     static final int OVERVIEW_ITEMS = 3;
 
     /// A stack of items in a container.
-    /// @param name what it's called: its display name if it has one, else its material, e.g. "iron ingot"
+    /// @param name what it's called, e.g. "iron ingot", or "Silky (diamond axe)" if it has been given a name
     public record Item(String name, int amount) {}
 
     /// A container near the NPC.
@@ -60,18 +60,29 @@ public class ChestSummary {
         List<Container> sorted = unique(found);
         if(sorted.isEmpty())
             return NOTHING;
+        // The best matches are those with the most of the search's words: all of them if anything has, else
+        // as many as anything has, so "Silky pickaxe" still finds an axe called Silky (and the pickaxes).
+        int best = 0;
+        for(Container c: sorted){
+            best = Math.max(best, wholeScore(c, words));
+            for(Item i: c.items())
+                best = Math.max(best, score(i.name(), words));
+        }
+        if(best==0)
+            return "Nothing in the containers near you matches \"" + query.trim() + "\".";
         List<String> lines = new ArrayList<>();
         for(Container c: sorted){
+            final int b = best;
             List<Map.Entry<String, Integer>> totals = totals(c.items());
-            boolean whole = matches(c.type(), words) || c.labels().stream().anyMatch(l -> matches(l, words));
+            boolean whole = wholeScore(c, words)==best;
             if(!whole)
-                totals = totals.stream().filter(e -> matches(e.getKey(), words)).toList();
+                totals = totals.stream().filter(e -> score(e.getKey(), words)==b).toList();
             if(whole || !totals.isEmpty())
                 lines.add(heading(c) + ": " + contents(totals, Integer.MAX_VALUE));
         }
-        if(lines.isEmpty())
-            return "Nothing in the containers near you matches \"" + query.trim() + "\".";
         StringBuilder sb = new StringBuilder();
+        if(best < words.size())
+            sb.append("Nothing matches all of \"").append(query.trim()).append("\"; these match part of it:\n");
         for(String l: lines.subList(0, Math.min(lines.size(), MAX_CONTAINERS)))
             sb.append(l).append('\n');
         if(lines.size() > MAX_CONTAINERS)
@@ -128,7 +139,11 @@ public class ChestSummary {
         return s;
     }
 
-    /// The words of a search, lower case, without a plural "s".
+    /// Little words left out of a search, so "my pickaxe" looks for "pickaxe".
+    private static final Set<String> IGNORED = Set.of("a", "an", "the", "my", "your", "some", "of", "for", "and", "with", "in");
+
+    /// The words of a search, lower case, without a plural "s" or little words such as "the" (unless
+    /// they're all there is).
     private static List<String> words(String s) {
         List<String> words = new ArrayList<>();
         for(String w: s.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")){
@@ -137,13 +152,30 @@ public class ChestSummary {
             if(!w.isEmpty())
                 words.add(w);
         }
-        return words;
+        List<String> meaningful = words.stream().filter(w -> !IGNORED.contains(w)).toList();
+        return meaningful.isEmpty() ? words : meaningful;
     }
 
-    /// Whether every word of a search appears in some text.
-    private static boolean matches(String text, List<String> words) {
+    /// How many of a search's words appear in some text.
+    private static int score(String text, List<String> words) {
         String t = text.toLowerCase(Locale.ROOT);
-        return words.stream().allMatch(t::contains);
+        return (int) words.stream().filter(t::contains).count();
+    }
+
+    /// How well a container's type or labels match a search: the best of them.
+    private static int wholeScore(Container c, List<String> words) {
+        int s = score(c.type(), words);
+        for(String l: c.labels())
+            s = Math.max(s, score(l, words));
+        return s;
+    }
+
+    /// An item's name: its material, or if it has been given a name, that and its material, e.g.
+    /// "Silky (diamond axe)", so it can be found either way.
+    public static String itemName(String displayName, String material) {
+        if(displayName==null || displayName.isBlank() || displayName.trim().equalsIgnoreCase(material))
+            return material;
+        return displayName.trim() + " (" + material + ")";
     }
 
     /// A material's name as a person would say it, e.g. IRON_INGOT -> "iron ingot".

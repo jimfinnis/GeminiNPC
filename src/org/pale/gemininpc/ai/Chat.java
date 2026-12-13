@@ -99,8 +99,9 @@ public class Chat {
     private final String systemInst;
     private final List<Object> tools;
 
-    /// The most tool calls the model may make in one turn.
-    static final int MAX_TOOL_CALLS = 3;
+    /// The most tool calls the model may make in one turn before the turn fails. A backstop: `NPCTools`
+    /// stops running tools after `NPCTools.CALLS_PER_TURN` calls, and tells the model to reply instead.
+    static final int MAX_TOOL_CALLS = NPCTools.CALLS_PER_TURN + 2;
     private final Map<UUID, Conversation> conversations = new LinkedHashMap<>();
 
     private Chat(ChatModel model, ChatBuilder b) {

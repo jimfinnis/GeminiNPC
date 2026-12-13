@@ -130,6 +130,36 @@ public class ChestSummaryTest {
     }
 
     @Test
+    void namedItemsCanBeFoundByNameOrMaterial() {
+        assertEquals("Silky (diamond axe)", ChestSummary.itemName("Silky", "diamond axe"));
+        assertEquals("diamond axe", ChestSummary.itemName(null, "diamond axe"));
+        assertEquals("diamond axe", ChestSummary.itemName("Diamond Axe", "diamond axe"));
+        List<ChestSummary.Container> tools = List.of(new ChestSummary.Container("t", "chest", "here", 1,
+                List.of("Tools etc."), List.of(item("Silky (diamond axe)", 1), item("iron pickaxe", 2))));
+        assertEquals("chest here, labelled \"Tools etc.\": 1 Silky (diamond axe)", ChestSummary.search(tools, "silky"));
+        assertEquals("chest here, labelled \"Tools etc.\": 1 Silky (diamond axe)", ChestSummary.search(tools, "diamond axe"));
+    }
+
+    @Test
+    void searchFallsBackToTheClosestMatches() {
+        // Silky is an axe, so nothing matches both words; both partial matches are given
+        List<ChestSummary.Container> tools = List.of(
+                new ChestSummary.Container("t", "chest", "here", 1, List.of("Tools etc."),
+                        List.of(item("Silky (diamond axe)", 1), item("bread", 3))),
+                chest("p", "2 blocks north", 2, item("iron pickaxe", 2)));
+        assertEquals("""
+                Nothing matches all of "my Silky pickaxe"; these match part of it:
+                chest here, labelled "Tools etc.": 1 Silky (diamond axe)
+                chest 2 blocks north: 2 iron pickaxe""", ChestSummary.search(tools, "my Silky pickaxe"));
+    }
+
+    @Test
+    void littleWordsAreIgnored() {
+        // otherwise "some of the bread" would only partly match "bread"
+        assertEquals("barrel 2 blocks east: 5 bread", ChestSummary.search(STORES, "some of the bread"));
+    }
+
+    @Test
     void searchFindsNothing() {
         assertEquals("Nothing in the containers near you matches \"saddle\".", ChestSummary.search(STORES, " saddle "));
         assertEquals("Say what you're looking for: a sign's label, or a kind of item.", ChestSummary.search(STORES, "  "));

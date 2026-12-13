@@ -50,34 +50,58 @@ public class NPCTools {
     static final String REPEATED = "You have just done that, and the result is above. Don't do it again; "
             + "reply now using what you found.";
 
-    /// The calls (tool and arguments) made in the current turn, for the request thread running the turn.
-    /// langchain4j runs tools on the thread that made the request, so each turn has its own set. Null
-    /// outside a turn (e.g. in tests).
-    private static final ThreadLocal<Set<String>> turnCalls = new ThreadLocal<>();
+    /// At most this many tool calls are run in a turn. After that, a tool returns `ENOUGH` instead, so the
+    /// model replies with what it has found. `Chat.MAX_TOOL_CALLS` is set higher, as a backstop: going over
+    /// that fails the turn, and the NPC doesn't reply at all.
+    public static final int CALLS_PER_TURN = 4;
 
-    /// Called by `Chat` around each turn, so that repeated calls can be spotted.
+    /// What a tool returns once the turn's calls are used up.
+    static final String ENOUGH = "You've looked enough for now. Don't look again; reply now with what you "
+            + "found, and if you didn't find it, say so.";
+
+    /// The calls (tool and arguments) made in a turn, and how many have been asked for, repeats included.
+    private static class Turn {
+        final Set<String> calls = new HashSet<>();
+        int count = 0;
+    }
+
+    /// The current turn, for the request thread running it. langchain4j runs tools on the thread that made
+    /// the request, so each turn has its own. Null outside a turn (e.g. in tests).
+    private static final ThreadLocal<Turn> turn = new ThreadLocal<>();
+
+    /// Called by `Chat` around each turn, so that repeated calls can be spotted and calls counted.
     public static void startTurn() {
-        turnCalls.set(new HashSet<>());
+        turn.set(new Turn());
     }
 
     public static void endTurn() {
-        turnCalls.remove();
+        turn.remove();
     }
 
     /// Whether this call, e.g. "directions_to_place(Barracks)", has already been made in this turn, noting
     /// it if not. Models sometimes call a tool over and over with the same arguments, and since each call
     /// resends the whole conversation, including every earlier result, that gets expensive quickly.
     static boolean repeated(String call) {
-        Set<String> calls = turnCalls.get();
-        return calls!=null && !calls.add(call);
+        Turn t = turn.get();
+        return t!=null && !t.calls.add(call);
+    }
+
+    /// Count a call, and say whether the turn's calls are used up.
+    static boolean overBudget() {
+        Turn t = turn.get();
+        return t!=null && ++t.count > CALLS_PER_TURN;
     }
 
     /// Run a tool call's work on the main thread and return its result, waiting for it. Safe from a
     /// request's thread, because the main thread never waits for those (their replies come back through a
     /// queue). If it fails or takes too long, returns a message for the model instead of throwing, so the
-    /// NPC can still reply. If the same call (`tool`, with its arguments) was already made this turn,
-    /// returns a message telling the model to stop instead.
+    /// NPC can still reply. If the turn has used up its calls, or the same call (`tool`, with its
+    /// arguments) was already made this turn, returns a message telling the model to stop and reply instead.
     static String onMainThread(String tool, Callable<String> c) {
+        if(overBudget()) {
+            Plugin.log("Too many tool calls this turn, not run: " + tool);
+            return ENOUGH;
+        }
         if(repeated(tool)) {
             Plugin.log("Tool call repeated, not run again: " + tool);
             return REPEATED;
