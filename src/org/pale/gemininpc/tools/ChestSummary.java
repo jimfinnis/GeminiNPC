@@ -3,10 +3,16 @@ package org.pale.gemininpc.tools;
 import java.util.*;
 
 /// Turns what `ChestTools` finds in the containers near an NPC into the text the LLM gets back from the
-/// `nearby_chests` tool. Kept apart from Bukkit so it can be tested.
+/// `nearby_chests` and `search_chests` tools. Kept apart from Bukkit so it can be tested.
+///
+/// Tool results are sent back to the model with the whole conversation, and stay in the conversation's
+/// memory, so they're kept short: `nearby_chests` gives an overview (each container's labels and the few
+/// items it has most of), and `search_chests` gives the detail of just the containers or items asked for.
 public class ChestSummary {
     /// At most this many containers are described, nearest first.
     static final int MAX_CONTAINERS = 20;
+    /// The overview names this many of a container's kinds of item, those it has most of.
+    static final int OVERVIEW_ITEMS = 3;
 
     /// A stack of items in a container.
     /// @param name what it's called: its display name if it has one, else its material, e.g. "iron ingot"
@@ -22,29 +28,66 @@ public class ChestSummary {
     public record Container(Object key, String type, String where, double distance, List<String> labels,
                             List<Item> items) {}
 
-    /// The text for the LLM: one line per container, nearest first, with its labels and the total of each
-    /// kind of item, most first.
+    static final String NOTHING = "There are no chests, barrels or other containers near you.";
+
+    /// The text for `nearby_chests`: one line per container, nearest first, with its labels and the few
+    /// kinds of item it has most of.
     public static String summarise(List<Container> found) {
-        // one per inventory: for a double chest, the nearer half's position, with both halves' labels
+        List<Container> sorted = unique(found);
+        if(sorted.isEmpty())
+            return NOTHING;
+        StringBuilder sb = new StringBuilder();
+        boolean shortened = false;
+        for(Container c: sorted.subList(0, Math.min(sorted.size(), MAX_CONTAINERS))){
+            List<Map.Entry<String, Integer>> totals = totals(c.items());
+            sb.append(heading(c)).append(": ").append(contents(totals, OVERVIEW_ITEMS)).append('\n');
+            shortened |= totals.size() > OVERVIEW_ITEMS;
+        }
+        if(sorted.size() > MAX_CONTAINERS)
+            sb.append("(and ").append(sorted.size() - MAX_CONTAINERS).append(" more further away)\n");
+        if(shortened || sorted.size() > MAX_CONTAINERS)
+            sb.append("To see everything in a container, or find where something is kept, use search_chests.");
+        return sb.toString().trim();
+    }
+
+    /// The text for `search_chests`: the containers whose labels or type match the search, with everything
+    /// in them, and the items in other containers that match it, nearest first. Every word of the search
+    /// must appear, ignoring case and a plural "s", so "iron ingots" finds "iron ingot".
+    public static String search(List<Container> found, String query) {
+        List<String> words = words(query);
+        if(words.isEmpty())
+            return "Say what you're looking for: a sign's label, or a kind of item.";
+        List<Container> sorted = unique(found);
+        if(sorted.isEmpty())
+            return NOTHING;
+        List<String> lines = new ArrayList<>();
+        for(Container c: sorted){
+            List<Map.Entry<String, Integer>> totals = totals(c.items());
+            boolean whole = matches(c.type(), words) || c.labels().stream().anyMatch(l -> matches(l, words));
+            if(!whole)
+                totals = totals.stream().filter(e -> matches(e.getKey(), words)).toList();
+            if(whole || !totals.isEmpty())
+                lines.add(heading(c) + ": " + contents(totals, Integer.MAX_VALUE));
+        }
+        if(lines.isEmpty())
+            return "Nothing in the containers near you matches \"" + query.trim() + "\".";
+        StringBuilder sb = new StringBuilder();
+        for(String l: lines.subList(0, Math.min(lines.size(), MAX_CONTAINERS)))
+            sb.append(l).append('\n');
+        if(lines.size() > MAX_CONTAINERS)
+            sb.append("(and ").append(lines.size() - MAX_CONTAINERS).append(" more further away)\n");
+        return sb.toString().trim();
+    }
+
+    /// One container per inventory, nearest first: for a double chest, the nearer half's position, with
+    /// both halves' labels.
+    private static List<Container> unique(List<Container> found) {
         Map<Object, Container> unique = new LinkedHashMap<>();
         for(Container c: found)
             unique.merge(c.key(), c, ChestSummary::mergeHalves);
         List<Container> sorted = new ArrayList<>(unique.values());
         sorted.sort(Comparator.comparingDouble(Container::distance));
-        if(sorted.isEmpty())
-            return "There are no chests, barrels or other containers near you.";
-
-        StringBuilder sb = new StringBuilder();
-        for(Container c: sorted.subList(0, Math.min(sorted.size(), MAX_CONTAINERS))){
-            sb.append(c.type()).append(' ').append(c.where());
-            if(!c.labels().isEmpty())
-                sb.append(", labelled ").append(String.join(" and ",
-                        c.labels().stream().map(l -> "\"" + l + "\"").toList()));
-            sb.append(": ").append(contents(c.items())).append('\n');
-        }
-        if(sorted.size() > MAX_CONTAINERS)
-            sb.append("(and ").append(sorted.size() - MAX_CONTAINERS).append(" more further away)\n");
-        return sb.toString().trim();
+        return sorted;
     }
 
     /// Combine the two halves of a double chest: the nearer half's position, and the labels of both.
@@ -56,16 +99,51 @@ public class ChestSummary {
         return new Container(near.key(), near.type(), near.where(), near.distance(), List.copyOf(labels), near.items());
     }
 
-    /// The items in a container as e.g. "64 bread, 12 iron ingot", with stacks of the same kind added up.
-    static String contents(List<Item> items) {
+    /// e.g. `barrel 2 blocks east, labelled "Food"`
+    private static String heading(Container c) {
+        String s = c.type() + " " + c.where();
+        if(!c.labels().isEmpty())
+            s += ", labelled " + String.join(" and ", c.labels().stream().map(l -> "\"" + l + "\"").toList());
+        return s;
+    }
+
+    /// The total of each kind of item, most first.
+    private static List<Map.Entry<String, Integer>> totals(List<Item> items) {
         Map<String, Integer> totals = new LinkedHashMap<>();
         for(Item i: items)
             totals.merge(i.name(), i.amount(), Integer::sum);
+        return totals.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).toList();
+    }
+
+    /// Item totals as e.g. "64 bread, 12 iron ingot", naming at most `max` kinds and saying how many more
+    /// there are.
+    private static String contents(List<Map.Entry<String, Integer>> totals, int max) {
         if(totals.isEmpty())
             return "empty";
-        return String.join(", ", totals.entrySet().stream()
-                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                .map(e -> e.getValue() + " " + e.getKey()).toList());
+        String s = String.join(", ", totals.stream().limit(max).map(e -> e.getValue() + " " + e.getKey()).toList());
+        int more = totals.size() - max;
+        if(more > 0)
+            s += " and " + more + " other kind" + (more==1 ? "" : "s") + " of item";
+        return s;
+    }
+
+    /// The words of a search, lower case, without a plural "s".
+    private static List<String> words(String s) {
+        List<String> words = new ArrayList<>();
+        for(String w: s.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")){
+            if(w.length() > 3 && w.endsWith("s") && !w.endsWith("ss"))
+                w = w.substring(0, w.length() - 1);
+            if(!w.isEmpty())
+                words.add(w);
+        }
+        return words;
+    }
+
+    /// Whether every word of a search appears in some text.
+    private static boolean matches(String text, List<String> words) {
+        String t = text.toLowerCase(Locale.ROOT);
+        return words.stream().allMatch(t::contains);
     }
 
     /// A material's name as a person would say it, e.g. IRON_INGOT -> "iron ingot".

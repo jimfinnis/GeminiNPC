@@ -33,6 +33,7 @@ import org.pale.gemininpc.actions.ActionRegistry;
 import org.pale.gemininpc.actions.Actions;
 import org.pale.gemininpc.ai.Model;
 import org.pale.gemininpc.ai.Persona;
+import org.pale.gemininpc.ai.TokenCounter;
 import org.pale.gemininpc.commands.*;
 import org.pale.gemininpc.plugininterfaces.Sentinel;
 import org.pale.gemininpc.quests.Quest;
@@ -52,6 +53,8 @@ public class Plugin extends JavaPlugin implements Listener {
     static Plugin instance = null;
     static final String ROOTCMDNAME = "gemini";
     final EventRateTracker eventRateTracker = new EventRateTracker();
+    /// Tokens used since the server started; kept across reloads, which rebuild the model.
+    final TokenCounter tokens = new TokenCounter();
     int sched;  // scheduler handle
     int request_count = 0;   // AI request ctr
     boolean showSystemInstructions; // config option
@@ -171,7 +174,7 @@ public class Plugin extends JavaPlugin implements Listener {
         if(modelSection==null){
             throw new RuntimeException("Model section in config.yml is null");
         }
-        model = new Model(modelSection);
+        model = new Model(modelSection, tokens);
 
         // loads all the config data, including personae
         loadConfig(c);
@@ -747,6 +750,8 @@ public class Plugin extends JavaPlugin implements Listener {
         c.msg("  Active chatters: "+chatters.size());
         c.msg("  Personae: "+personae.size());
         c.msg("  NPCs with personae: "+chatters.size());
+        c.msg("  Tokens in the last hour: "+TokenCounter.describe(tokens.lastHour()));
+        c.msg("  Tokens since the server started: "+TokenCounter.describe(tokens.total()));
     }
 
     @SuppressWarnings("unused")

@@ -9,6 +9,7 @@ import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.service.AiServices;
 import org.pale.gemininpc.Plugin;
+import org.pale.gemininpc.tools.NPCTools;
 
 import java.util.*;
 
@@ -140,7 +141,20 @@ public class Chat {
             msg.addProperty("input", req.input());
             String outString = msg.toString();
             Plugin.log("Sending to AI (talking to " + req.partner().name() + "): " + outString);
-            r = c.responder.respond(outString);
+            // If the turn fails part way, e.g. the model calls tools too often or the request times out,
+            // put the memory back as it was: otherwise any tool calls and results it made (which can be
+            // large) stay in memory and are resent with every later turn, though the NPC never replied.
+            List<ChatMessage> before = new ArrayList<>(c.memory.messages());
+            NPCTools.startTurn();
+            try {
+                r = c.responder.respond(outString);
+            } catch (RuntimeException e) {
+                c.memory.clear();
+                before.forEach(c.memory::add);
+                throw e;
+            } finally {
+                NPCTools.endTurn();
+            }
             // Only count the context as seen once there's a reply. If the call fails (e.g. times out), the
             // model may never have seen it, so the changes are sent again next time rather than lost.
             c.prevContext = req.context();

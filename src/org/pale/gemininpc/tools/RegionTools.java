@@ -37,7 +37,7 @@ public class RegionTools {
             + "and how far, so you can give directions to it. Use it whenever you're asked where a place is or "
             + "how to get there, rather than guessing.")
     public String directionsToPlace(@P("the name of the place, as list_places gives it") String place) {
-        return NPCTools.onMainThread("directions_to_place", () -> {
+        return NPCTools.onMainThread("directions_to_place(" + place + ")", () -> {
             Location loc = trait.getNPC().getStoredLocation();
             Plugin.log("NPC " + trait.getNPC().getName() + " used directions_to_place: " + place);
             return Places.directions(places(loc), place, loc.getX(), loc.getY(), loc.getZ());

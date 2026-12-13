@@ -1,6 +1,8 @@
 package org.pale.gemininpc.ai;
 
 import com.google.gson.JsonObject;
+import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
@@ -104,6 +106,44 @@ public class ChatTest {
         chat.respond(new Chat.Request(alice, context("10:00", "new guidance"), "Alice: three", List.of()));
         String last = text(model.requests.getLast().getLast());
         assertTrue(last.contains("new guidance"), last);
+    }
+
+    /// A model that keeps calling a tool while `looping` is set, and otherwise replies.
+    static class LoopingModel extends FakeModel {
+        boolean looping = true;
+
+        @Override
+        public ChatResponse doChat(ChatRequest request) {
+            if (!looping)
+                return super.doChat(request);
+            requests.add(List.copyOf(request.messages()));
+            return ChatResponse.builder().aiMessage(AiMessage.from(List.of(
+                    ToolExecutionRequest.builder().id("t").name("look").arguments("{}").build()))).build();
+        }
+    }
+
+    public static class LookTool {
+        @Tool(name = "look", value = "Look around.")
+        public String look() {
+            return "A VERY LONG RESULT";
+        }
+    }
+
+    @Test
+    void aFailedTurnLeavesNothingInMemory() {
+        LoopingModel looper = new LoopingModel();
+        Chat toolChat = Chat.builder().systemInstruction("You are Rottcodd.").tools(List.of(new LookTool())).build(looper);
+        // the model goes round in circles until it hits the limit on tool calls
+        assertThrows(RuntimeException.class, () ->
+                toolChat.respond(new Chat.Request(alice, context("10:00", null), "Alice: here's a stick", List.of())));
+        assertTrue(looper.lastRequestText().contains("A VERY LONG RESULT"));
+        // the calls and results of the failed turn aren't sent again
+        looper.looping = false;
+        toolChat.respond(new Chat.Request(alice, context("10:00", null), "Alice: hello?", List.of()));
+        String next = looper.lastRequestText();
+        assertFalse(next.contains("A VERY LONG RESULT"), next);
+        assertFalse(next.contains("here's a stick"), next);
+        assertEquals(2, looper.requests.getLast().size(), "just the system message and the new input");
     }
 
     @Test
