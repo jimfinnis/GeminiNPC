@@ -406,7 +406,10 @@ An NPC gets the tool groups its YAML persona lists under `tools:`. There are two
     kinds of item it has most of, with stacks added up and a count of the other kinds.
   * `search_chests` takes a search: a sign's label or a kind of container (e.g. "Valuables", "barrel") gives
     everything in those containers, and a kind of item (e.g. "iron ingot", "doors") gives which containers
-    hold it and how many. Every word must appear, ignoring case and a plural "s".
+    hold it and how many. Items given a name are listed with their material too, e.g. "Silky (diamond axe)",
+    so they can be found either way. Words such as "the" and "my" are ignored, and so are case and a plural
+    "s". If nothing matches every word, it gives the closest matches (those matching the most words) and says
+    so, e.g. "Silky pickaxe" finds an axe called Silky, and the pickaxes.
 
   A label is a sign directly above the container, one above it and one block out from its front (for
   containers that face a way, such as chests and barrels), or a wall sign fixed to any side of it; both sides
@@ -431,8 +434,10 @@ stay in the conversation's memory, so `/gemini dumpmem` shows them.
 
 Tools cost tokens. Each call is another request to the model, which resends the whole conversation with every
 earlier tool result, and the results stay in memory to be resent with later turns until they age out. So:
-* The model may make at most 3 tool calls in a turn. If it makes more, the turn fails, the NPC doesn't reply,
-  and the conversation's memory is put back as it was before the turn, so the calls and results aren't resent.
+* The model may make at most 4 tool calls in a turn. After that, a tool isn't run; instead the model is told
+  it has looked enough and should reply with what it found. If it still keeps calling (6 in all), the turn
+  fails, the NPC doesn't reply, and the conversation's memory is put back as it was before the turn, so the
+  calls and results aren't resent.
 * If the model calls a tool again with the same arguments in the same turn, the tool isn't run again; the model
   is told it already has the result and should reply. Models sometimes go round in circles like this.
 * A reply that uses a tool takes longer.

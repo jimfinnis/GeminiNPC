@@ -108,10 +108,9 @@ public class ChestTools {
             if(s==null || s.getType().isAir())
                 continue;
             var meta = s.getItemMeta();
-            String name = meta!=null && meta.hasDisplayName()
-                    ? ChatColor.stripColor(meta.getDisplayName())
-                    : ChestSummary.materialName(s.getType().name());
-            items.add(new ChestSummary.Item(name, s.getAmount()));
+            String material = ChestSummary.materialName(s.getType().name());
+            String display = meta!=null && meta.hasDisplayName() ? ChatColor.stripColor(meta.getDisplayName()) : null;
+            items.add(new ChestSummary.Item(ChestSummary.itemName(display, material), s.getAmount()));
         }
         return new ChestSummary.Container(key, type, where(at, npc, distance), distance, labels(c.getBlock()), items);
     }

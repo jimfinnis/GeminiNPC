@@ -33,6 +33,17 @@ public class NPCToolsTest {
     }
 
     @Test
+    void callsAreCountedPerTurn() {
+        NPCTools.startTurn();
+        for(int i = 0; i < NPCTools.CALLS_PER_TURN; i++)
+            assertFalse(NPCTools.overBudget());
+        assertTrue(NPCTools.overBudget());
+        NPCTools.endTurn();
+        NPCTools.startTurn();
+        assertFalse(NPCTools.overBudget());
+    }
+
+    @Test
     void outsideATurnNothingIsARepeat() {
         assertFalse(NPCTools.repeated("nearby_chests"));
         assertFalse(NPCTools.repeated("nearby_chests"));
