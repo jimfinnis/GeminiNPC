@@ -46,11 +46,42 @@ public class NPCTools {
     /// How long a tool waits for the main thread before giving up.
     static final long MAIN_THREAD_TIMEOUT_S = 5;
 
-    /// Run something on the main thread and return its result, waiting for it. Safe from a request's
-    /// thread, because the main thread never waits for those (their replies come back through a queue). If
-    /// it fails or takes too long, returns a message for the model instead of throwing, so the NPC can
-    /// still reply.
+    /// What a tool returns if it's called again with the same arguments in the same turn.
+    static final String REPEATED = "You have just done that, and the result is above. Don't do it again; "
+            + "reply now using what you found.";
+
+    /// The calls (tool and arguments) made in the current turn, for the request thread running the turn.
+    /// langchain4j runs tools on the thread that made the request, so each turn has its own set. Null
+    /// outside a turn (e.g. in tests).
+    private static final ThreadLocal<Set<String>> turnCalls = new ThreadLocal<>();
+
+    /// Called by `Chat` around each turn, so that repeated calls can be spotted.
+    public static void startTurn() {
+        turnCalls.set(new HashSet<>());
+    }
+
+    public static void endTurn() {
+        turnCalls.remove();
+    }
+
+    /// Whether this call, e.g. "directions_to_place(Barracks)", has already been made in this turn, noting
+    /// it if not. Models sometimes call a tool over and over with the same arguments, and since each call
+    /// resends the whole conversation, including every earlier result, that gets expensive quickly.
+    static boolean repeated(String call) {
+        Set<String> calls = turnCalls.get();
+        return calls!=null && !calls.add(call);
+    }
+
+    /// Run a tool call's work on the main thread and return its result, waiting for it. Safe from a
+    /// request's thread, because the main thread never waits for those (their replies come back through a
+    /// queue). If it fails or takes too long, returns a message for the model instead of throwing, so the
+    /// NPC can still reply. If the same call (`tool`, with its arguments) was already made this turn,
+    /// returns a message telling the model to stop instead.
     static String onMainThread(String tool, Callable<String> c) {
+        if(repeated(tool)) {
+            Plugin.log("Tool call repeated, not run again: " + tool);
+            return REPEATED;
+        }
         try {
             if(Bukkit.isPrimaryThread())
                 return c.call();

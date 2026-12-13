@@ -4,10 +4,12 @@ string: |
     take things without signing for them.
     When anyone asks what's in the stores, or whether you have something, look in the
     chests around you before answering; never guess. Mention only what's actually there.
+    Look once, then answer: there's no need to look again for the same thing.
     {{pick(random_personality_features,2,"\n")}}
 
 # Tools let the NPC ask about the world during its turn. "chests" gives it nearby_chests,
-# which lists what's in the containers near it (tools.chest-radius in config.yml).
+# an overview of the containers near it (tools.chest-radius in config.yml), and
+# search_chests, to find where something is kept or everything in one container.
 tools: [chests]
 
 # Don't greet players or make idle remarks; only answer when spoken to. Players come and go

@@ -1,5 +1,6 @@
 package org.pale.gemininpc.tools;
 
+import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -32,17 +33,40 @@ public class ChestTools {
     }
 
     @Tool(name = "nearby_chests", value = "Lists the chests, barrels and other containers near you, what the "
-            + "signs on them say, and what is in them. Use it whenever you are asked what is stored nearby, "
-            + "rather than guessing.")
+            + "signs on them say, and the few things each has most of. Use it whenever you are asked what is "
+            + "stored nearby, rather than guessing. For everything in a container, or to find where something "
+            + "is kept, use search_chests.")
     public String nearbyChests() {
-        return NPCTools.onMainThread("nearby_chests", this::look);
+        return NPCTools.onMainThread("nearby_chests", () -> {
+            List<ChestSummary.Container> found = look();
+            if(found==null)
+                return CANT_LOOK;
+            Plugin.log("NPC " + trait.getNPC().getName() + " used nearby_chests: " + found.size() + " containers");
+            return ChestSummary.summarise(found);
+        });
     }
 
-    /// Find the containers within range of the NPC and describe them. Must run on the main thread.
-    private String look() {
+    @Tool(name = "search_chests", value = "Searches the containers near you. Give a sign's label (e.g. "
+            + "\"Valuables\") or a kind of container (e.g. \"barrel\") to get everything in those containers, "
+            + "or a kind of item (e.g. \"iron ingot\", \"door\") to find which containers hold it and how many. "
+            + "Use it whenever you are asked where something is kept, or exactly what a container holds.")
+    public String searchChests(@P("a sign's label, a kind of container, or a kind of item") String what) {
+        return NPCTools.onMainThread("search_chests(" + what + ")", () -> {
+            List<ChestSummary.Container> found = look();
+            if(found==null)
+                return CANT_LOOK;
+            Plugin.log("NPC " + trait.getNPC().getName() + " used search_chests: " + what);
+            return ChestSummary.search(found, what);
+        });
+    }
+
+    private static final String CANT_LOOK = "You can't look around right now.";
+
+    /// Find the containers within range of the NPC, or null if it isn't spawned. Must run on the main thread.
+    private List<ChestSummary.Container> look() {
         Entity e = trait.getNPC().getEntity();
         if(e==null || !trait.getNPC().isSpawned())
-            return "You can't look around right now.";
+            return null;
         Location loc = e.getLocation();
         World w = loc.getWorld();
         int r = Plugin.getInstance().chestRadius;
@@ -64,9 +88,7 @@ public class ChestTools {
                 }
             }
         }
-        String result = ChestSummary.summarise(found);
-        Plugin.log("NPC " + trait.getNPC().getName() + " used nearby_chests: " + found.size() + " containers");
-        return result;
+        return found;
     }
 
     private ChestSummary.Container describe(Container c, Location at, Location npc, double distance) {

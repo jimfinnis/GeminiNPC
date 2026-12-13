@@ -73,7 +73,7 @@ bland default persona.
 
 ### Admin and debugging
 
-* `/gemini usage` - show usage stats
+* `/gemini usage` - show usage stats, including the tokens used in the last hour and since the server started: "in" is everything sent (prompt, conversation, tool results), "out" the replies, and "thinking" the model's thinking, which Gemini bills as output. Every request to the model counts, including the extra ones made when an NPC uses a tool.
 * `/gemini reload` - reload all config data and reset all AIs
 * `/gemini modelinfo` - get data on the LLM model being used
 * `/gemini reqs` - show number of API requests made
@@ -397,15 +397,22 @@ Actions (below) are things an NPC does *with* its reply. Tools are the other way
 in the middle of its turn to ask the server about the world, gets the answer back, and only then writes its
 reply. So an NPC can look before it speaks, rather than being limited to what's in its context.
 
-An NPC gets the tool groups its YAML persona lists under `tools:`. There's one so far:
+An NPC gets the tool groups its YAML persona lists under `tools:`. There are two so far:
 
-* `chests` gives the `nearby_chests` tool, which lists what's in the chests, barrels and other containers
-  within `tools.chest-radius` blocks of the NPC (default 16): for each, its type, where it is (at a waypoint the
-  NPC knows if one is within 4 blocks, else a direction and distance), the text of any signs labelling it, and
-  its contents with stacks added up. A label is a sign directly above the container, one above it and one block
-  out from its front (for containers that face a way, such as chests and barrels), or a wall sign fixed to any
-  side of it; both sides of a sign are read. Double chests count once, with the labels of both halves; at most
-  the nearest 20 are listed. See `personae/quartermaster.yml`.
+* `chests` gives two tools for the chests, barrels and other containers within `tools.chest-radius` blocks of
+  the NPC (default 16):
+  * `nearby_chests` gives an overview: for each container, its type, where it is (at a waypoint the NPC knows
+    if one is within 4 blocks, else a direction and distance), the text of any signs labelling it, and the 3
+    kinds of item it has most of, with stacks added up and a count of the other kinds.
+  * `search_chests` takes a search: a sign's label or a kind of container (e.g. "Valuables", "barrel") gives
+    everything in those containers, and a kind of item (e.g. "iron ingot", "doors") gives which containers
+    hold it and how many. Every word must appear, ignoring case and a plural "s".
+
+  A label is a sign directly above the container, one above it and one block out from its front (for
+  containers that face a way, such as chests and barrels), or a wall sign fixed to any side of it; both sides
+  of a sign are read. Double chests count once, with the labels of both halves; at most the nearest 20 are
+  listed. The overview is kept short because tool results are costly (see below). See
+  `personae/quartermaster.yml`.
 * `regions` gives two tools for the named places (JCFUtils regions) in the NPC's world, so it can give
   directions:
   * `list_places` lists them, nearest first, each with roughly which way and how far it is from the NPC (or
@@ -420,8 +427,15 @@ An NPC gets the tool groups its YAML persona lists under `tools:`. There's one s
   where the NPC stands, which is near enough where the player asking is. See `personae/guide.yml`.
 
 Each tool call is logged ("NPC Quartermaster used nearby_chests: 4 containers"), and the call and its result
-stay in the conversation's memory, so `/gemini dumpmem` shows them. The model may make at most 3 tool calls in
-a turn. Each costs another request to the model, so a reply that uses a tool takes longer.
+stay in the conversation's memory, so `/gemini dumpmem` shows them.
+
+Tools cost tokens. Each call is another request to the model, which resends the whole conversation with every
+earlier tool result, and the results stay in memory to be resent with later turns until they age out. So:
+* The model may make at most 3 tool calls in a turn. If it makes more, the turn fails, the NPC doesn't reply,
+  and the conversation's memory is put back as it was before the turn, so the calls and results aren't resent.
+* If the model calls a tool again with the same arguments in the same turn, the tool isn't run again; the model
+  is told it already has the result and should reply. Models sometimes go round in circles like this.
+* A reply that uses a tool takes longer.
 
 Tools need a Gemini model: with Gemma under Ollama, an NPC whose persona has tools gets none, and a warning is
 logged when its conversation starts. The persona text should say when to use a tool, e.g. "When asked what's

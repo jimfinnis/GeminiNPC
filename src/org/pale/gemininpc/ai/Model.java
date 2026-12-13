@@ -8,6 +8,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.pale.gemininpc.Plugin;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
  * Encapsulates the model we're using
@@ -19,7 +20,8 @@ public class Model {
     /// doesn't.
     public boolean supportsTools = false;
 
-    public Model(ConfigurationSection modelSection){
+    /// @param tokens counts the tokens each request uses, for `/gemini usage`
+    public Model(ConfigurationSection modelSection, TokenCounter tokens){
         String modelName = modelSection.getString("model", "gemini-2.0-flash-lite");
         int maxOutput = modelSection.getInt("max-output-tokens", 0);
 
@@ -33,6 +35,7 @@ public class Model {
                     .apiKey(apiKey)
                     .modelName(modelName)
                     .logResponses(true)
+                    .listeners(List.of(tokens))
                     .timeout(Duration.ofSeconds(timeout))
                     .responseFormat(ResponseFormat.JSON)
                     // Gemini 3 puts a "thought signature" on each tool call it makes, and refuses the
@@ -50,7 +53,8 @@ public class Model {
             sb.append("Local Ollama model: ").append(modelName).append(", URL: ").append(baseUrl);
             var b = OllamaChatModel.builder()
                     .modelName(modelName)
-                    .baseUrl(baseUrl);
+                    .baseUrl(baseUrl)
+                    .listeners(List.of(tokens));
             model = b.build();
         }
         info = sb.toString();
