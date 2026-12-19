@@ -20,7 +20,7 @@ import java.util.function.Function;
 /// Tool methods run on the request's background thread, but the world must only be read on the main
 /// thread, so they read it through `onMainThread`.
 public class NPCTools {
-    private static final Map<String, Function<GeminiNPCTrait, Object>> GROUPS = new LinkedHashMap<>();
+    private static final Map<String, Function<GeminiNPCTrait, ITool>> GROUPS = new LinkedHashMap<>();
     static {
         GROUPS.put("chests", ChestTools::new);
         GROUPS.put("regions", RegionTools::new);
@@ -33,8 +33,8 @@ public class NPCTools {
 
     /// The tool objects for an NPC, for the groups named. Unknown names are skipped; `Persona` warns about
     /// them when it loads.
-    public static List<Object> create(GeminiNPCTrait trait, Collection<String> groups) {
-        List<Object> tools = new ArrayList<>();
+    public static List<ITool> create(GeminiNPCTrait trait, Collection<String> groups) {
+        List<ITool> tools = new ArrayList<>();
         for(String g: groups){
             var f = GROUPS.get(g);
             if(f!=null)
@@ -56,8 +56,9 @@ public class NPCTools {
     public static final int CALLS_PER_TURN = 4;
 
     /// What a tool returns once the turn's calls are used up.
-    static final String ENOUGH = "You've looked enough for now. Don't look again; reply now with what you "
-            + "found, and if you didn't find it, say so.";
+    static final String ENOUGH = "STOP: you can't use any more tools this turn. If you try, it will fail and "
+            + "you'll say nothing at all. Reply now with what you have already found, and if you didn't find "
+            + "it, say so.";
 
     /// The calls (tool and arguments) made in a turn, and how many have been asked for, repeats included.
     private static class Turn {

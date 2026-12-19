@@ -8,6 +8,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.mcmonkey.sentinel.SentinelTrait;
 import org.pale.gemininpc.GeminiNPCTrait;
 import org.pale.gemininpc.Plugin;
+import org.pale.gemininpc.tools.ITool;
 import org.pale.gemininpc.tools.NPCTools;
 import org.pale.gemininpc.utils.TemplateFunctions;
 import org.pale.gemininpc.waypoints.Waypoints;
@@ -232,6 +233,9 @@ public class Persona {
             tc.set("waypoints", waymap);
         }
         tc.set("hasWaypoints", t.waypoints.getNumberOfWaypoints()>0);
+        // how to use the NPC's tools, a paragraph for each tool group, for the persona to place
+        tc.set("tool_instructions", String.join("\n",
+                t.tools.stream().map(ITool::getInstructions).map(String::strip).toList()));
 
         // get the actual persona string
         String persona = generateString(tc, string);

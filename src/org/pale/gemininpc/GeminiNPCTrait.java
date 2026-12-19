@@ -33,6 +33,7 @@ import org.mcmonkey.sentinel.SentinelTrait;
 import org.pale.gemininpc.ai.Chat;
 import org.pale.gemininpc.ai.ContextBuilder;
 import org.pale.gemininpc.ai.Persona;
+import org.pale.gemininpc.tools.ITool;
 import org.pale.gemininpc.tools.NPCTools;
 import org.pale.gemininpc.commands.CallInfo;
 import org.pale.gemininpc.utils.TemplateFunctions;
@@ -183,6 +184,8 @@ public class GeminiNPCTrait extends Trait {
     public String gender = null;
 
     public final Waypoints waypoints = new Waypoints();
+    /// The tool objects this NPC's persona gives it (see `NPCTools`), set with the system instruction.
+    public List<ITool> tools = List.of();
 
     // the template functions object, created when we reset or init. Holds some state.
 
@@ -562,11 +565,13 @@ public class GeminiNPCTrait extends Trait {
 
     /**
      * Get the system instructions string from the plugin, via the appropriate Persona, applying templates as necessary.
-     * Only done when a chat is created!
+     * Only done when a chat is created! Also sets up the NPC's tools from the persona, since their
+     * instructions go into the system instruction (as `tool_instructions`).
      * @return the system instructions from the persona
      */
     public String getSystemInstructions() {
         Persona persona = Plugin.getInstance().personae.get(personaName);
+        tools = List.of();  // none unless the persona gives some, so a persona change doesn't leave old ones
         String s;
         if (persona == null) {
             // if we don't have a persona, use the default.
@@ -576,6 +581,16 @@ public class GeminiNPCTrait extends Trait {
         } else {
             if(gender==null)    // no gender given yet
                 gender = persona.defaultGender; // we can get the gender from the persona
+
+            // the tools the persona gives this NPC, if the model can use them
+            if(!persona.tools.isEmpty()){
+                if(plugin.model.supportsTools)
+                    tools = NPCTools.create(this, persona.tools);
+                else
+                    Plugin.warn("NPC " + npc.getName() + ": persona " + personaName + " has tools, but model "
+                            + plugin.model + " can't use them, so it gets none");
+            }
+
             s = persona.generateSystemInstructions(this);
         }
         return s;
@@ -612,20 +627,10 @@ public class GeminiNPCTrait extends Trait {
      */
     private void createChatIfNull(){
         if (chat == null) {
+            // construct the system instruction
             String systemInstruction = getSystemInstructions();
             if(plugin.showSystemInstructions)
                 Plugin.log("System instruction for "+npc.getName()+" is "+ systemInstruction);
-
-            // the tools the persona gives this NPC, if the model can use them
-            List<Object> tools = List.of();
-            Persona p = plugin.personae.get(personaName);
-            if(p!=null && !p.tools.isEmpty()){
-                if(plugin.model.supportsTools)
-                    tools = NPCTools.create(this, p.tools);
-                else
-                    Plugin.warn("NPC " + npc.getName() + ": persona " + personaName + " has tools, but model "
-                            + plugin.model + " can't use them, so it gets none");
-            }
 
             // create new chat.
             chat = Chat.builder()

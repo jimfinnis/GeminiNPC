@@ -2,6 +2,7 @@ package org.pale.gemininpc.ai;
 
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ResponseFormat;
+import dev.langchain4j.model.googleai.GeminiThinkingConfig;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import dev.langchain4j.model.ollama.OllamaChatModel;
 import org.bukkit.configuration.ConfigurationSection;
@@ -29,7 +30,8 @@ public class Model {
 
         if (modelName.contains("gemini")) {
             String apiKey = modelSection.getString("apikey", "NOKEY");
-            int timeout = modelSection.getInt("timeout", 10);
+            // Gemini 3 often takes 5-10 seconds, more when it's busy or has a long tool result to read
+            int timeout = modelSection.getInt("timeout", 30);
             sb.append("Cloud Gemini model: ").append(modelName).append(", maxOutputTokens :").append(maxOutput);
             var b = GoogleAiGeminiChatModel.builder()
                     .apiKey(apiKey)
@@ -46,6 +48,13 @@ public class Model {
                     .sendThinking(true);
             if(maxOutput>0)
                 b.maxOutputTokens(maxOutput);
+            // How hard Gemini 3 thinks before replying: "low" is much quicker and cheaper, and plenty for
+            // conversation; "high" (Gemini 3's default, used if this isn't set) is better at puzzles.
+            String thinkingLevel = modelSection.getString("thinking-level");
+            if(thinkingLevel!=null) {
+                b.thinkingConfig(GeminiThinkingConfig.builder().thinkingLevel(thinkingLevel.toLowerCase()).build());
+                sb.append(", thinking level: ").append(thinkingLevel);
+            }
             model = b.build();
             supportsTools = true;
         } else if(modelName.contains("gemma")) {

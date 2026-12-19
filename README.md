@@ -159,6 +159,8 @@ The following template values are available:
 of the config file)
 * `isSentinel` is true if the NPC has the Sentinel trait
 * `isShop` is true if the NPC has the Shop trait
+* `tool_instructions` - how to use the NPC's tools: a paragraph from each tool group its persona lists under `tools:`
+(see "Tools"), or nothing if it has none or the model can't use tools. Put `{{tool_instructions}}` in the persona string.
 
 More templates values can be set in two ways:
 * add a string to the `template-values` section of the config file
@@ -443,8 +445,12 @@ earlier tool result, and the results stay in memory to be resent with later turn
 * A reply that uses a tool takes longer.
 
 Tools need a Gemini model: with Gemma under Ollama, an NPC whose persona has tools gets none, and a warning is
-logged when its conversation starts. The persona text should say when to use a tool, e.g. "When asked what's
-in the stores, look in the chests around you before answering; never guess."
+logged when its conversation starts.
+
+Each tool group comes with instructions saying when to use its tools, e.g. "When anyone asks what's in the
+stores, look in the chests around you before answering; never guess." Put `{{tool_instructions}}` in the
+persona string to include them, as `personae/quartermaster.yml` and `personae/guide.yml` do; a persona can add
+its own on top. Without it, the model has only each tool's short description to go on.
 
 ## Actions
 

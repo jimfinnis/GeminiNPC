@@ -31,7 +31,7 @@ public class Chat {
         public ChatBuilder systemInstruction(String s){ systemInst = s; return this; }
         private List<Object> tools = List.of();
         /// Objects with `@Tool` methods the model can call during a turn (see `NPCTools`).
-        public ChatBuilder tools(List<Object> t){ tools = t; return this; }
+        public ChatBuilder tools(List<?> t){ tools = List.<Object>copyOf(t); return this; }
         public Chat build(ChatModel m){
             return new Chat(m, this);
         }

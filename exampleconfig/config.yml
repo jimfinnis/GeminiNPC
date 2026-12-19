@@ -9,8 +9,11 @@ main:
 model:
     apikey: Put your key here
     model: gemini-3-flash-preview
-    # seconds to wait for a reply before giving up (default 10); preview models can be slow
+    # seconds to wait for a reply before giving up (default 30); preview models can be slow
     timeout: 30
+    # Gemini 3 only: how hard the model thinks before replying, low or high. low is much
+    # quicker and cheaper, and plenty for conversation; without this, Gemini 3 uses high.
+    thinking-level: low
 
 
 
