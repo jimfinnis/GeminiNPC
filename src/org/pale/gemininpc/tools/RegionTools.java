@@ -14,16 +14,27 @@ import java.util.*;
 
 /// The `regions` tool group: lets an NPC tell players about the named places (JCFUtils regions) in its world,
 /// and give directions to them from where it stands.
-public class RegionTools {
+public class RegionTools implements ITool {
     private final GeminiNPCTrait trait;
 
     RegionTools(GeminiNPCTrait trait) {
         this.trait = trait;
     }
 
+    public String getInstructions(){
+        return """
+                When asked where somewhere is or how to get there, look it up before answering, and give
+                directions from where you're both standing: which way to go, roughly how far, and whether
+                it's up or down. Never invent places or directions. If you don't know the place, say so,
+                and offer some you do know. Only look places up when someone asks about a place or the way
+                somewhere: never when greeting someone, making small talk, or answering anything else.
+                """;
+    }
+
     @Tool(name = "list_places", value = "Lists the named places you know, nearest first, with roughly which way "
             + "each is from you. Use it when asked what places there are, or to find the name of a place to "
-            + "give directions to.")
+            + "give directions to. Only use it when someone has asked about places; never for a greeting or "
+            + "small talk.")
     public String listPlaces() {
         return NPCTools.onMainThread("list_places", () -> {
             Location loc = trait.getNPC().getStoredLocation();
@@ -35,7 +46,7 @@ public class RegionTools {
 
     @Tool(name = "directions_to_place", value = "Describes a named place and tells you which way it is from you "
             + "and how far, so you can give directions to it. Use it whenever you're asked where a place is or "
-            + "how to get there, rather than guessing.")
+            + "how to get there, rather than guessing. Only use it when someone has asked.")
     public String directionsToPlace(@P("the name of the place, as list_places gives it") String place) {
         return NPCTools.onMainThread("directions_to_place(" + place + ")", () -> {
             Location loc = trait.getNPC().getStoredLocation();

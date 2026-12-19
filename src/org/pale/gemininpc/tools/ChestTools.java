@@ -25,11 +25,21 @@ import java.util.Arrays;
 import java.util.List;
 
 /// The `chests` tool group: lets an NPC such as a quartermaster look in the containers around it.
-public class ChestTools {
+public class ChestTools implements ITool {
     private final GeminiNPCTrait trait;
 
     ChestTools(GeminiNPCTrait trait) {
         this.trait = trait;
+    }
+
+    public String getInstructions(){
+        return """
+                When anyone asks what's in the stores, or whether you have something, look in the
+                chests around you before answering; never guess. Mention only what's actually there.
+                Look once, then answer: there's no need to look again for the same thing. Only look when
+                someone asks about the stores: never when greeting someone, making small talk, or answering
+                anything else.
+                """;
     }
 
     @Tool(name = "nearby_chests", value = "Lists the chests, barrels and other containers near you, what the "

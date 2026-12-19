@@ -33,6 +33,7 @@ import org.mcmonkey.sentinel.SentinelTrait;
 import org.pale.gemininpc.ai.Chat;
 import org.pale.gemininpc.ai.ContextBuilder;
 import org.pale.gemininpc.ai.Persona;
+import org.pale.gemininpc.tools.ITool;
 import org.pale.gemininpc.tools.NPCTools;
 import org.pale.gemininpc.commands.CallInfo;
 import org.pale.gemininpc.utils.TemplateFunctions;
@@ -183,6 +184,8 @@ public class GeminiNPCTrait extends Trait {
     public String gender = null;
 
     public final Waypoints waypoints = new Waypoints();
+    /// The tool objects this NPC's persona gives it (see `NPCTools`), set with the system instruction.
+    public List<ITool> tools = List.of();
 
     // the template functions object, created when we reset or init. Holds some state.
 
@@ -343,7 +346,7 @@ public class GeminiNPCTrait extends Trait {
     }
 
     /**
-     * This is called when a player right-clicks on an NPC. The held item is transferred into the NPCs
+     * This is called when a player right-clicks on an NPC. One of the held items is transferred into the NPCs
      * inventory, and the respondTo function is called with a special message.
      * Note that this WILL NOT be called if the NPC has a shop.
      */
@@ -352,25 +355,35 @@ public class GeminiNPCTrait extends Trait {
         Material mat = playerStack.getType();
         if (mat == Material.AIR) return;     // nothing to take
 
+        // the single item being given
+        ItemStack given = playerStack.clone();
+        given.setAmount(1);
+
         // we can only give to player-type npcs. For others, the item will just disappear.
         if (npc.getEntity() instanceof Player npcp) {
             Inventory inv = npcp.getInventory();
-            p.getInventory().setItemInMainHand(null);   // remove from main hand
             // add to NPC inventory getting leftovers
-            HashMap<Integer, ItemStack> leftover = inv.addItem(playerStack);
-            if (!leftover.isEmpty()) {  // handle leftovers.
-                // we couldn't add the item to the NPC. Send a message and give up.
-                respondTo(p, "(tries to give you " + playerStack.getType().name() + " but you have no room)");
-                p.getWorld().dropItemNaturally(p.getLocation(),leftover.get(0));
+            HashMap<Integer, ItemStack> leftover = inv.addItem(given.clone());
+            if (!leftover.isEmpty()) {
+                // we couldn't add the item to the NPC, so the player keeps it. Send a message and give up.
+                respondTo(p, "(tries to give you " + mat.name() + " but you have no room)");
                 return;
             }
         }
 
+        // take the one item from the player's hand
+        if (playerStack.getAmount() > 1) {
+            playerStack.setAmount(playerStack.getAmount() - 1);
+            p.getInventory().setItemInMainHand(playerStack);
+        } else {
+            p.getInventory().setItemInMainHand(null);
+        }
+
         // tell the quests, before the AI responds, so that its reply can reflect any change
-        Plugin.getInstance().fireQuestEvent(p, new TriggerEvent.Give(npc, playerStack));
+        Plugin.getInstance().fireQuestEvent(p, new TriggerEvent.Give(npc, given));
 
         // and send the message to the AI
-        respondTo(p, "(gives you " + playerStack.getType().name() + ")");
+        respondTo(p, "(gives you " + mat.name() + ")");
     }
 
     // this timer controls responses to purchases. When a purchase happens, it is set to a few seconds in the
@@ -552,11 +565,13 @@ public class GeminiNPCTrait extends Trait {
 
     /**
      * Get the system instructions string from the plugin, via the appropriate Persona, applying templates as necessary.
-     * Only done when a chat is created!
+     * Only done when a chat is created! Also sets up the NPC's tools from the persona, since their
+     * instructions go into the system instruction (as `tool_instructions`).
      * @return the system instructions from the persona
      */
     public String getSystemInstructions() {
         Persona persona = Plugin.getInstance().personae.get(personaName);
+        tools = List.of();  // none unless the persona gives some, so a persona change doesn't leave old ones
         String s;
         if (persona == null) {
             // if we don't have a persona, use the default.
@@ -566,6 +581,16 @@ public class GeminiNPCTrait extends Trait {
         } else {
             if(gender==null)    // no gender given yet
                 gender = persona.defaultGender; // we can get the gender from the persona
+
+            // the tools the persona gives this NPC, if the model can use them
+            if(!persona.tools.isEmpty()){
+                if(plugin.model.supportsTools)
+                    tools = NPCTools.create(this, persona.tools);
+                else
+                    Plugin.warn("NPC " + npc.getName() + ": persona " + personaName + " has tools, but model "
+                            + plugin.model + " can't use them, so it gets none");
+            }
+
             s = persona.generateSystemInstructions(this);
         }
         return s;
@@ -602,20 +627,10 @@ public class GeminiNPCTrait extends Trait {
      */
     private void createChatIfNull(){
         if (chat == null) {
+            // construct the system instruction
             String systemInstruction = getSystemInstructions();
             if(plugin.showSystemInstructions)
                 Plugin.log("System instruction for "+npc.getName()+" is "+ systemInstruction);
-
-            // the tools the persona gives this NPC, if the model can use them
-            List<Object> tools = List.of();
-            Persona p = plugin.personae.get(personaName);
-            if(p!=null && !p.tools.isEmpty()){
-                if(plugin.model.supportsTools)
-                    tools = NPCTools.create(this, p.tools);
-                else
-                    Plugin.warn("NPC " + npc.getName() + ": persona " + personaName + " has tools, but model "
-                            + plugin.model + " can't use them, so it gets none");
-            }
 
             // create new chat.
             chat = Chat.builder()
