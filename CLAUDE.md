@@ -48,6 +48,22 @@ Each NPC with the trait gets its own `GeminiNPCTrait` instance holding, lazily c
 
 `ChatEventListener` (not `GeminiNPCTrait`) owns all Bukkit event hooks that aren't NPC-trait callbacks — chat, right-click, damage/death tracking (including re-attributing arrow damage to the shooter), navigation complete/cancel, and shop purchases.
 
+
+### Global waypoints and pathfinding (planned)
+
+The mapper project (`D:\mc\mapper`, `/media/sf_d/mc/mapper` from the Linux VM) builds a graph of walkable paths from the world and writes `navgraph.json` for this plugin to route NPCs on. **The shared file formats are defined in `D:\mc\mapper\INTERFACES.md`. Read it before writing code that loads `navgraph.json` or touches the mapper's waypoints, and don't change those formats from here:** the mapper owns them, and a change starts there and is recorded in `INTERFACES.md`. Nothing here uses them yet; `TODO.md` in the mapper tracks the work. In outline:
+
+- `navgraph.json` (format version 1; check `version` and refuse one you don't know) holds nodes, edges with `via` points and door positions, and global named waypoints linked to edges. All parts of the graph are kept, tagged with `part`; nodes in different parts aren't connected.
+- Intended routing: walk to the nearest point on the graph with Citizens' own pathfinding, run A* over the nodes and edges (an edge's `length` is never less than the straight distance, so straight-line distance is an admissible heuristic), then walk the route hop by hop through the `via` points, none more than 20 blocks apart. Citizens' pathfinding range on this server is 75 blocks (`default-range-blocks`), and its config advises short segments, which is why hops are short. `Navigator.setTarget(Iterable<Vector>)` can take a whole precomputed path.
+- **Doors:** about a third of the edges go through a door, and the network falls apart without them, so NPCs following routes must open doors. The server's Citizens config has `open-doors: false`. Edges list their `doors` and `ironDoors` (iron doors need redstone).
+- **Positions differ:** the mapper's positions are the block stood on, so the feet are at `y + 1`. This plugin's own `Waypoint` stores the feet block (`loc.getBlockY()`), so convert when mixing them.
+- **Global waypoints:** every JCFUtils region has a region waypoint, named after the region, and other waypoints can be added in the mapper's viewer. Each has a permanent `id`; store that, not the name, which can change. They're distinct from the per-NPC `Waypoints` here, and have no `desc` yet; region descriptions come from JCFUtils.
+- **Editing waypoints in game** is likely to be added here. How those edits get merged with the mapper's (who writes which file) is still open: see the planned-editing notes under `waypoints.json` in `INTERFACES.md`, and settle it there before writing the code.
+- Users of this plugin may not have JCFUtils, so `navgraph.json` is self-contained; don't make routing depend on JCFUtils.
+
+
+
+
 ### Personae and templating
 
 Persona system instructions are rendered **once**, when a `Chat` is first created for an NPC (or after a persona/gender change resets it) — not per-turn. The `current-state` template (optional, YAML personae only) is the one exception: it's re-rendered on every turn as part of the context, for personality aspects that should drift.
