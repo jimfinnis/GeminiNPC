@@ -343,7 +343,7 @@ public class GeminiNPCTrait extends Trait {
     }
 
     /**
-     * This is called when a player right-clicks on an NPC. The held item is transferred into the NPCs
+     * This is called when a player right-clicks on an NPC. One of the held items is transferred into the NPCs
      * inventory, and the respondTo function is called with a special message.
      * Note that this WILL NOT be called if the NPC has a shop.
      */
@@ -352,25 +352,35 @@ public class GeminiNPCTrait extends Trait {
         Material mat = playerStack.getType();
         if (mat == Material.AIR) return;     // nothing to take
 
+        // the single item being given
+        ItemStack given = playerStack.clone();
+        given.setAmount(1);
+
         // we can only give to player-type npcs. For others, the item will just disappear.
         if (npc.getEntity() instanceof Player npcp) {
             Inventory inv = npcp.getInventory();
-            p.getInventory().setItemInMainHand(null);   // remove from main hand
             // add to NPC inventory getting leftovers
-            HashMap<Integer, ItemStack> leftover = inv.addItem(playerStack);
-            if (!leftover.isEmpty()) {  // handle leftovers.
-                // we couldn't add the item to the NPC. Send a message and give up.
-                respondTo(p, "(tries to give you " + playerStack.getType().name() + " but you have no room)");
-                p.getWorld().dropItemNaturally(p.getLocation(),leftover.get(0));
+            HashMap<Integer, ItemStack> leftover = inv.addItem(given.clone());
+            if (!leftover.isEmpty()) {
+                // we couldn't add the item to the NPC, so the player keeps it. Send a message and give up.
+                respondTo(p, "(tries to give you " + mat.name() + " but you have no room)");
                 return;
             }
         }
 
+        // take the one item from the player's hand
+        if (playerStack.getAmount() > 1) {
+            playerStack.setAmount(playerStack.getAmount() - 1);
+            p.getInventory().setItemInMainHand(playerStack);
+        } else {
+            p.getInventory().setItemInMainHand(null);
+        }
+
         // tell the quests, before the AI responds, so that its reply can reflect any change
-        Plugin.getInstance().fireQuestEvent(p, new TriggerEvent.Give(npc, playerStack));
+        Plugin.getInstance().fireQuestEvent(p, new TriggerEvent.Give(npc, given));
 
         // and send the message to the AI
-        respondTo(p, "(gives you " + playerStack.getType().name() + ")");
+        respondTo(p, "(gives you " + mat.name() + ")");
     }
 
     // this timer controls responses to purchases. When a purchase happens, it is set to a few seconds in the
