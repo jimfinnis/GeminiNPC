@@ -21,17 +21,17 @@
   
   <repositories>
     <repository>
-      <id>spigot-repo</id>
-      <url>https://hub.spigotmc.org/nexus/content/repositories/snapshots/</url>
+      <id>papermc</id>
+      <url>https://repo.papermc.io/repository/maven-public/</url>
     </repository>
   </repositories>
   
   <dependencies>
-    <!--Spigot API-->
+    <!--Paper API (a superset of Spigot's); the server runs Paper-->
     <dependency>
-      <groupId>org.spigotmc</groupId>
-      <artifactId>spigot-api</artifactId>
-      <version>1.21.4-R0.1-SNAPSHOT</version>
+      <groupId>io.papermc.paper</groupId>
+      <artifactId>paper-api</artifactId>
+      <version>1.21.5-R0.1-SNAPSHOT</version>
       <scope>provided</scope>
     </dependency>
     <!--plugins we need to link against, in the server's plugins dir (or the project root, as I've done it here)-->
@@ -157,6 +157,7 @@
                 <excludes>
                   <!-- we don't want to include the server's plugins in our jar -->
                   <exclude>net.citizensnpcs:*</exclude>
+                  <exclude>io.papermc.paper:*</exclude>
                   <exclude>org.spigotmc:*</exclude>
                   <exclude>org.bukkit:*</exclude>
                   <exclude>org.mcmonkey:*</exclude>

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Spigot/Bukkit Minecraft plugin (`org.pale.gemininpc.Plugin`) that adds a Citizens2 NPC trait giving NPCs LLM-driven conversation (Gemini via Google's API, or a local Ollama/Gemma model). It optionally interoperates with the Sentinel trait (guard/follow) and the JCFUtils plugin (region lookup). See README.md for full end-user/admin documentation (commands, persona file format, templating system, actions, waypoints) — it's kept up to date and is the primary reference for behavior, not just setup.
+A Bukkit Minecraft plugin (`org.pale.gemininpc.Plugin`), built against `paper-api` 1.21.5 for a Paper server (Paper-only API may be used, so it needn't run on plain Spigot; it's still an ordinary `plugin.yml` plugin, not a `paper-plugin.yml` one), that adds a Citizens2 NPC trait giving NPCs LLM-driven conversation (Gemini via Google's API, or a local Ollama/Gemma model). It optionally interoperates with the Sentinel trait (guard/follow) and the JCFUtils plugin (region lookup). See README.md for full end-user/admin documentation (commands, persona file format, templating system, actions, waypoints) — it's kept up to date and is the primary reference for behavior, not just setup.
 
 ## Build
 
@@ -17,7 +17,7 @@ A Spigot/Bukkit Minecraft plugin (`org.pale.gemininpc.Plugin`) that adds a Citiz
 
 Three plugin jars are consumed via Maven `system` scope with `systemPath` pointing at the project root, and must be present there to build: `Citizens-2.0.38-b3814.jar`, `Sentinel-2.9.2-SNAPSHOT-b527.jar`, `jcfutils-1.1.2.jar`. These are third-party/companion-plugin jars, not build artifacts — don't delete them, and don't expect them to resolve from Maven Central.
 
-The shade plugin explicitly excludes these (and Spigot/Bukkit) from the final jar, since the target server already provides them — only GeminiNPC's own code and the langchain4j/basis-template/gson etc. dependencies get shaded in.
+The shade plugin explicitly excludes these (and Paper/Spigot/Bukkit) from the final jar, since the target server already provides them — only GeminiNPC's own code and the langchain4j/basis-template/gson etc. dependencies get shaded in.
 
 ## Tests
 
