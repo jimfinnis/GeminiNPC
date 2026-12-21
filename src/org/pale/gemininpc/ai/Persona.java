@@ -11,7 +11,7 @@ import org.pale.gemininpc.Plugin;
 import org.pale.gemininpc.tools.ITool;
 import org.pale.gemininpc.tools.NPCTools;
 import org.pale.gemininpc.utils.TemplateFunctions;
-import org.pale.gemininpc.waypoints.Waypoints;
+import org.pale.gemininpc.waypoints.Waypoint;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -223,13 +223,9 @@ public class Persona {
         // set waypoints
         if(t.waypoints.getNumberOfWaypoints()>0) {
             Map<String, String> waymap = new HashMap<>();
-            for (String name : t.waypoints.getWaypointNames()) {
-                try {
-                    waymap.put(name, t.waypoints.getWaypoint(name).desc);
-                } catch (Waypoints.Exception e) {
-                    // really shouldn't happen; just ignore
-                }
-            }
+            // by the names as given (e.g. "The Great Hall"), not the lower-cased keys; go accepts either
+            for (Waypoint w : t.waypoints.getAll())
+                waymap.put(w.name, w.desc == null ? "" : w.desc);
             tc.set("waypoints", waymap);
         }
         tc.set("hasWaypoints", t.waypoints.getNumberOfWaypoints()>0);

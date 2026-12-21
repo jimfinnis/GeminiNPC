@@ -264,6 +264,14 @@ public class GeminiNPCTrait extends Trait {
         seedString = key.getString("seed_string", seedString);
 
         waypoints.load(key);
+        resolveGlobalWaypoints();
+    }
+
+    /// Turn the ids of the global waypoints this NPC has imported into waypoints, from the plugin's navgraph.
+    /// Done on load, and again on reload in case the navgraph has changed.
+    public void resolveGlobalWaypoints() {
+        for(String problem: waypoints.resolveGlobals(plugin.navGraph, plugin.getNavGraphWorld()))
+            Plugin.warn("NPC " + npc.getName() + ": " + problem);
     }
 
     // Save settings for this NPC (optional). These values will be persisted to the Citizens saves file
@@ -887,13 +895,12 @@ public class GeminiNPCTrait extends Trait {
         c.msg("  NPC respond probability: "+npcRespondProb);
         c.msg("  Speaks first (greetings, idle remarks): "+speaksFirst());
         c.msg("  Waypoints:");
-        for (String name : waypoints.getWaypointNames()) {
-            try {
-                Waypoint w = waypoints.getWaypoint(name);
-                c.msg("    " + name + " : " + w.toString());
-            } catch (Waypoints.Exception e) {
-                c.msg("    " + name + " : ERROR: " + e.getMessage());
-            }
+        for (Waypoint w : waypoints.getAll())
+            c.msg("    " + w.name + " : " + w.toString());
+        // imported global waypoints that aren't in the navgraph now (see resolveGlobalWaypoints)
+        for (String id : waypoints.getGlobalIds()) {
+            if (waypoints.getAll().stream().noneMatch(w -> id.equals(w.globalId)))
+                c.msg("    [global " + id + "] : not resolved, see the server log");
         }
         c.msg("Recently seen players:");
         for (var entry : recentlySeenPlayers.getMap().entrySet()) {

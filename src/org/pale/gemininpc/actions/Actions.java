@@ -73,7 +73,7 @@ public class Actions {
                 a.trait().pathTo(name);
                 Plugin.log("NPC " + a.npc().getFullName() + " is now going to waypoint "+name);
             } catch(Waypoints.Exception e) {
-                Plugin.log("Cannot find waypoint: " + name);
+                Plugin.log("NPC " + a.npc().getFullName() + " can't go to waypoint " + name + ": " + e.getMessage());
             }
         }
     }

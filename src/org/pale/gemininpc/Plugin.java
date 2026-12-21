@@ -14,6 +14,7 @@ import java.util.logging.Level;
 
 import net.citizensnpcs.api.npc.NPC;
 import org.bukkit.Bukkit;
+import org.bukkit.Particle;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
@@ -42,6 +43,7 @@ import org.pale.gemininpc.quests.QuestNPCs;
 import org.pale.gemininpc.quests.QuestRegistry;
 import org.pale.gemininpc.quests.QuestStates;
 import org.pale.gemininpc.quests.triggers.TriggerEvent;
+import org.pale.gemininpc.waypoints.NavGraph;
 import org.pale.gemininpc.waypoints.Waypoint;
 import org.pale.gemininpc.waypoints.Waypoints;
 
@@ -56,6 +58,7 @@ public class Plugin extends JavaPlugin implements Listener {
     /// Tokens used since the server started; kept across reloads, which rebuild the model.
     final TokenCounter tokens = new TokenCounter();
     int sched;  // scheduler handle
+    int debug_sched; // debugging scheduler, rather more frequent
     int request_count = 0;   // AI request ctr
     boolean showSystemInstructions; // config option
     public int attackNotificationDuration; // config option - how many seconds does the "you have been attacked by.." last
@@ -246,6 +249,13 @@ public class Plugin extends JavaPlugin implements Listener {
             // on a per-NPC basis. That way we don't get single-NPC worlds constantly updating 1 AI.
         }
 
+        // and another scheduler for the entire plugin, this time for debugging.
+        if(!Bukkit.getScheduler().isCurrentlyRunning(debug_sched)){
+            debug_sched = Bukkit.getScheduler().scheduleSyncRepeatingTask(this, () -> {
+                showWaypointDebugParticles();
+            }, 0, TICK_RATE*5);     // every 5 secs
+        }
+
         getLogger().info("GeminiNPC has been enabled");
     }
 
@@ -258,6 +268,39 @@ public class Plugin extends JavaPlugin implements Listener {
 
     /// All the loaded quests. Replaced with a new registry each time the config is loaded.
     QuestRegistry quests = new QuestRegistry(questStates);
+
+    /// The mapper's navgraph, which holds the global waypoints NPCs can import. Empty if there's no file;
+    /// if a reload can't read it, the one loaded before is kept.
+    public NavGraph navGraph = NavGraph.empty();
+    /// The world the navgraph's positions are in, from the config; null means the first world.
+    private String navGraphWorld = null;
+
+    /// The name of the world the navgraph's positions are in.
+    public String getNavGraphWorld() {
+        return navGraphWorld != null ? navGraphWorld : getServer().getWorlds().get(0).getName();
+    }
+
+    /// Load the navgraph named in the config, if any.
+    private void loadNavGraph(FileConfiguration c) {
+        navGraphWorld = c.getString("navgraph.world", null);
+        String file = c.getString("navgraph.file", null);
+        if (file == null) {
+            log("No navgraph.file in the config, so there are no global waypoints");
+            navGraph = NavGraph.empty();
+            return;
+        }
+        Path p = Paths.get(file);
+        if (!p.isAbsolute())
+            p = Paths.get(getServer().getWorldContainer().getAbsolutePath(), file);
+        try {
+            navGraph = NavGraph.load(p);
+            log("Loaded navgraph " + p + ": " + navGraph.waypoints.size() + " global waypoints, "
+                    + navGraph.nodes.size() + " nodes, " + navGraph.edges.size() + " edges");
+        } catch (NavGraph.FormatException e) {
+            warn("Navgraph " + p + " not loaded: " + e.getMessage()
+                    + (navGraph.waypoints.isEmpty() ? "" : "; keeping the one loaded before"));
+        }
+    }
 
     public QuestRegistry getQuests() {
         return quests;
@@ -482,6 +525,9 @@ public class Plugin extends JavaPlugin implements Listener {
         }
         npcGroups = groups;
 
+        // the global waypoints, which NPCs import with /gemini wpimport
+        loadNavGraph(c);
+
         // pull in the quests. These go into a new registry, which replaces the old one once they're all
         // loaded, so a reload starts afresh.
         Plugin.log("Loading quests!");
@@ -667,6 +713,12 @@ public class Plugin extends JavaPlugin implements Listener {
         }
     }
 
+    private String debugWaypoint = null;
+    private void showWaypointDebugParticles(){
+        if(debugWaypoint!=null){
+        }
+    }
+
     /**
      * Commands
      */
@@ -676,6 +728,16 @@ public class Plugin extends JavaPlugin implements Listener {
         String info = model.toString();
         Plugin.log(info);
         c.msg(info);
+    }
+
+    @Cmd(desc = "show debugging particles for a global waypoint by ID or name. Use 'off' to disable", cz=false, argc=1)
+    public void gwpdebug(CallInfo c){
+        String wpn = c.getArgs()[0].toLowerCase();
+        if(wpn.equals("off")){
+            debugWaypoint = null;
+        } else {
+            debugWaypoint = wpn;
+        }
     }
 
     @SuppressWarnings("unused")
@@ -715,10 +777,12 @@ public class Plugin extends JavaPlugin implements Listener {
         }
         c.msg("Loaded " + ChatColor.AQUA + quests.size() + ChatColor.RESET + " quests (see the server log for any problems)");
         checkQuestNPCs();   // Citizens has loaded its NPCs by now
+        c.msg("Loaded " + ChatColor.AQUA + navGraph.waypoints.size() + ChatColor.RESET + " global waypoints");
 
         // reinit
         for(NPC npc: chatters){
             GeminiNPCTrait t = getTraitFor(npc);
+            t.resolveGlobalWaypoints();     // the navgraph may have changed
             t.reset();
         }
     }
@@ -782,6 +846,14 @@ public class Plugin extends JavaPlugin implements Listener {
     public void wp(CallInfo c){
         String name = c.getArgs()[0];
         GeminiNPCTrait t = c.getCitizen();
+        try {
+            if(t.waypoints.getWaypoint(name).isGlobal()) {
+                c.msg(ChatColor.RED+"This NPC has a global waypoint called "+name+"; delete it with wpdel first");
+                return;
+            }
+        } catch (Waypoints.Exception e) {
+            // no waypoint of that name, so fine to add it
+        }
         t.waypoints.add(name, getdesc(c), c.getPlayer().getLocation());
         c.msg(ChatColor.AQUA+"Waypoint "+name+" added at "+
                 c.getPlayer().getLocation().getBlockX()+","+
@@ -790,15 +862,24 @@ public class Plugin extends JavaPlugin implements Listener {
     }
 
     @SuppressWarnings("unused")
-    @Cmd(desc="Delete a named waypoint", argc=1, usage="[name]", cz=true)
+    @Cmd(desc="Delete a named waypoint; for a global waypoint, the NPC forgets it", usage="[name...]", cz=true)
     public void wpdel(CallInfo c){
-        String name = c.getArgs()[0];
+        String name = String.join(" ", c.getArgs());
         GeminiNPCTrait t = c.getCitizen();
         try {
+            boolean global = t.waypoints.getWaypoint(name).isGlobal();
             t.waypoints.delete(name);
+            c.msg(ChatColor.AQUA+(global ? "Global waypoint " : "Waypoint ")+name+" deleted");
         } catch (Waypoints.Exception e) {
             c.msg(ChatColor.RED+"Waypoint path error: "+e.getMessage());
         }
+    }
+
+    /// Global waypoints come from the mapper's navgraph, so they can't be changed here.
+    private static boolean refuseGlobal(CallInfo c, Waypoint wp){
+        if(wp.isGlobal())
+            c.msg(ChatColor.RED+"Waypoint "+wp.name+" is a global waypoint: change it in the mapper");
+        return wp.isGlobal();
     }
 
     @SuppressWarnings("unused")
@@ -808,6 +889,8 @@ public class Plugin extends JavaPlugin implements Listener {
         GeminiNPCTrait t = c.getCitizen();
         try {
             Waypoint wp = t.waypoints.getWaypoint(name);
+            if(refuseGlobal(c, wp))
+                return;
             wp.setLocation(c.getPlayer().getLocation());
             c.msg(ChatColor.AQUA+"Waypoint "+name+" moved to "+
                     c.getPlayer().getLocation().getBlockX()+","+
@@ -825,6 +908,8 @@ public class Plugin extends JavaPlugin implements Listener {
         GeminiNPCTrait t = c.getCitizen();
         try {
             Waypoint wp = t.waypoints.getWaypoint(name);
+            if(refuseGlobal(c, wp))
+                return;
             wp.desc = getdesc(c);
         } catch (Waypoints.Exception e) {
             c.msg(ChatColor.RED+"Waypoint error: "+e.getMessage());
@@ -832,9 +917,46 @@ public class Plugin extends JavaPlugin implements Listener {
     }
 
     @SuppressWarnings("unused")
-    @Cmd(desc="Make an NPC path to the named waypoint", argc=1, usage="[name]", cz=true)
+    @Cmd(desc="Give the current NPC a global waypoint from the navgraph, by name or id", usage="[name...]", cz=true)
+    public void wpimport(CallInfo c){
+        if(c.getArgs().length==0){
+            c.msg(ChatColor.RED+"Which global waypoint? See gwps for the list");
+            return;
+        }
+        String name = String.join(" ", c.getArgs());
+        GeminiNPCTrait t = c.getCitizen();
+        try {
+            NavGraph.GlobalWaypoint g = t.waypoints.importGlobal(navGraph, name, getNavGraphWorld());
+            t.reset();  // the waypoints are in the system instruction, so start the chat afresh
+            c.msg(ChatColor.AQUA+"Imported global waypoint "+g.name()+" ("+g.id()+") at "+g.pos());
+        } catch (Waypoints.Exception e) {
+            c.msg(ChatColor.RED+"Can't import: "+e.getMessage());
+        }
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc="List the global waypoints, or those whose names contain the text given; * marks those the "
+            + "current NPC has", usage="[text...]")
+    public void gwps(CallInfo c){
+        String text = String.join(" ", c.getArgs()).trim().toLowerCase();
+        GeminiNPCTrait t = c.getCitizen();  // null if no NPC is selected
+        List<String> has = t==null ? List.of() : t.waypoints.getGlobalIds();
+        int n=0;
+        for(NavGraph.GlobalWaypoint g: navGraph.waypoints){
+            if(!g.name().toLowerCase().contains(text))
+                continue;
+            c.msg((has.contains(g.id()) ? ChatColor.GREEN+"* " : ChatColor.AQUA+"  ")+g.name()
+                    +ChatColor.RESET+" ("+g.id()+") "+(g.pos()==null ? "no position" : g.pos().toString())
+                    +(g.regionWaypoint() ? " [region]" : ""));
+            n++;
+        }
+        c.msg(n+" of "+navGraph.waypoints.size()+" global waypoints");
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc="Make an NPC path to the named waypoint", usage="[name...]", cz=true)
     public void go(CallInfo c){
-        String name = c.getArgs()[0];
+        String name = String.join(" ", c.getArgs());
         GeminiNPCTrait t = c.getCitizen();
         try {
             t.pathTo(name);

@@ -381,9 +381,32 @@ then try to navigate to that waypoint.
 ### Waypoint commands
 The following commands are available for waypoints:
 * `/gemini wp <name> <description>` - adds a new waypoint with the given name and description at the player's current location.
-* `/gemini wpdel <name>` - removes the waypoint with the given name.
+* `/gemini wpdel <name>` - removes the waypoint with the given name. For a global waypoint (see below), the NPC just
+forgets it.
 * `/gemini wpdesc <name> <description>` - changes the description of the waypoint with the given name.
 * `/gemini wploc <name>` - shows the location of the waypoint with the given name to the player's current location.
+* `/gemini go <name>` - makes the NPC walk to the waypoint with the given name.
+
+Waypoint names are matched ignoring case.
+
+### Global waypoints
+
+Global waypoints are shared places, made by the mapper and read from its `navgraph.json` (set `navgraph.file` in the
+config; the format is described in the mapper's `INTERFACES.md`). Every JCFUtils region has one, named after the region,
+and more can be added in the mapper's viewer. An NPC doesn't know any of them until it's given them:
+* `/gemini gwps [text]` - lists the global waypoints, or those whose names contain the text. Those the selected NPC has
+are marked with `*`.
+* `/gemini wpimport <name or id>` - gives the selected NPC a global waypoint, e.g. `/gemini wpimport The Great Hall`.
+Its chat starts afresh, since its waypoints are in its system instruction.
+
+Once imported, a global waypoint works like the NPC's own ones (context, `go`, the `waypoints` template value), but:
+* The NPC's saved data holds only its id, and its name and position come from the navgraph each time it's loaded and on
+`/gemini reload`, so changes made in the mapper reach every NPC that has it. If it's no longer in the navgraph, a warning
+is logged and the NPC keeps the id, so it comes back if the waypoint does.
+* It can't be moved or described with `wploc` and `wpdesc`, and it has no description yet.
+* It can't have the same name as one of the NPC's own waypoints.
+* Until NPCs can route over the navgraph, `go` refuses one more than 100 blocks away, since the NPC couldn't find its way
+there.
 
 ## Responding to other NPCs
 It can be confusing - and can cause you to run out of LLM usage - if NPCs are free to respond to each other.
