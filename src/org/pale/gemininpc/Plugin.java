@@ -1,6 +1,7 @@
 
 package org.pale.gemininpc;
 
+import com.destroystokyo.paper.ParticleBuilder;
 import com.google.gson.JsonObject;
 import net.citizensnpcs.api.CitizensAPI;
 
@@ -57,8 +58,8 @@ public class Plugin extends JavaPlugin implements Listener {
     final EventRateTracker eventRateTracker = new EventRateTracker();
     /// Tokens used since the server started; kept across reloads, which rebuild the model.
     final TokenCounter tokens = new TokenCounter();
-    int sched;  // scheduler handle
-    int debug_sched; // debugging scheduler, rather more frequent
+    int sched = -1;  // scheduler handle
+    int debug_sched = -1; // debugging scheduler, rather more frequent
     int request_count = 0;   // AI request ctr
     boolean showSystemInstructions; // config option
     public int attackNotificationDuration; // config option - how many seconds does the "you have been attacked by.." last
@@ -251,9 +252,8 @@ public class Plugin extends JavaPlugin implements Listener {
 
         // and another scheduler for the entire plugin, this time for debugging.
         if(!Bukkit.getScheduler().isCurrentlyRunning(debug_sched)){
-            debug_sched = Bukkit.getScheduler().scheduleSyncRepeatingTask(this, () -> {
-                showWaypointDebugParticles();
-            }, 0, TICK_RATE*5);     // every 5 secs
+            debug_sched = Bukkit.getScheduler().scheduleSyncRepeatingTask(this,
+                    this::showWaypointDebugParticles, 0, 4);
         }
 
         getLogger().info("GeminiNPC has been enabled");
@@ -713,9 +713,32 @@ public class Plugin extends JavaPlugin implements Listener {
         }
     }
 
-    private String debugWaypoint = null;
+    /**
+     * Get a location from a global waypoint
+     * @param wp the global waypoint
+     * @return a location object
+     */
+    private Location GWPToLocation(NavGraph.GlobalWaypoint wp, double yoffset){
+        NavGraph.Pos p = wp.pos();
+        return new Location(getServer().getWorld(getNavGraphWorld()),p.x()+0.5, p.y()+yoffset, p.z()+0.5);
+    }
+
+    private ParticleBuilder debugParticleBuilder = null;
+
+    private void makeParticleBuilder(Location loc){
+        if(loc!=null) {
+            debugParticleBuilder = Particle.CRIT.builder()
+                    .location(loc)
+                    .offset(0, 0.01, 0)
+                    .count(0)
+                    .receivers(32, true);
+        } else
+            debugParticleBuilder = null;
+    }
+
     private void showWaypointDebugParticles(){
-        if(debugWaypoint!=null){
+        if(debugParticleBuilder!=null){
+            debugParticleBuilder.spawn();
         }
     }
 
@@ -728,16 +751,6 @@ public class Plugin extends JavaPlugin implements Listener {
         String info = model.toString();
         Plugin.log(info);
         c.msg(info);
-    }
-
-    @Cmd(desc = "show debugging particles for a global waypoint by ID or name. Use 'off' to disable", cz=false, argc=1)
-    public void gwpdebug(CallInfo c){
-        String wpn = c.getArgs()[0].toLowerCase();
-        if(wpn.equals("off")){
-            debugWaypoint = null;
-        } else {
-            debugWaypoint = wpn;
-        }
     }
 
     @SuppressWarnings("unused")
@@ -933,6 +946,42 @@ public class Plugin extends JavaPlugin implements Listener {
             c.msg(ChatColor.RED+"Can't import: "+e.getMessage());
         }
     }
+
+    /**
+     * Get a global waypoint by name or ID from a CallInfo's args
+     * @param c the callinfo. Args will be concatenated by spaces, trimmed, and converted to lowercase
+     * @return the waypoint or null
+     */
+    private NavGraph.GlobalWaypoint getGWP(CallInfo c){
+        String wpn = String.join(" ", c.getArgs()).toLowerCase().trim();
+        var wp = navGraph.byName(wpn);
+        if(wp!=null)
+            return wp;
+        wp = navGraph.byId(wpn);
+        if(wp==null)
+            Plugin.log("Cannot find global waypoint '"+wpn+"'");
+        return wp;
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc = "show debugging particles for a global waypoint by ID or name. Use 'off' (or any unknown wp) to disable", cz=false, argc=-1)
+    public void gwpdebug(CallInfo c){
+       NavGraph.GlobalWaypoint wp = getGWP(c);
+       Location loc = (wp==null) ? null : GWPToLocation(wp, 2.0);
+       Plugin.log("Making particle builder at "+loc);
+       makeParticleBuilder(loc);
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc = "TP to a global waypoint", cz=false, argc=-1, player = true)
+    public void gwptp(CallInfo c){
+        NavGraph.GlobalWaypoint wp = getGWP(c);
+        if(wp!=null){
+            c.msg("Teleporting to "+wp.name());
+            c.getPlayer().teleport(GWPToLocation(wp,1.5));
+        }
+    }
+
 
     @SuppressWarnings("unused")
     @Cmd(desc="List the global waypoints, or those whose names contain the text given; * marks those the "
