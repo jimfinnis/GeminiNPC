@@ -947,29 +947,32 @@ public class Plugin extends JavaPlugin implements Listener {
         }
     }
 
-    /**
-     * Get a global waypoint by name or ID from a CallInfo's args
-     * @param c the callinfo. Args will be concatenated by spaces, trimmed, and converted to lowercase
-     * @return the waypoint or null
-     */
+    /// Get a global waypoint with a position, by name or ID, from a CallInfo's args (joined with spaces;
+    /// case and surrounding spaces are ignored). If there's no such waypoint, or it has no position, tells
+    /// the sender why and returns null.
     private NavGraph.GlobalWaypoint getGWP(CallInfo c){
-        String wpn = String.join(" ", c.getArgs()).toLowerCase().trim();
-        var wp = navGraph.byName(wpn);
-        if(wp!=null)
-            return wp;
-        wp = navGraph.byId(wpn);
-        if(wp==null)
-            Plugin.log("Cannot find global waypoint '"+wpn+"'");
+        String wpn = String.join(" ", c.getArgs()).trim();
+        var wp = navGraph.find(wpn);
+        if(wp==null) {
+            c.msg(ChatColor.RED+"No global waypoint called '"+wpn+"' (see gwps)");
+            return null;
+        }
+        if(wp.pos()==null) {
+            c.msg(ChatColor.RED+"Global waypoint "+wp.name()+" has no position");
+            return null;
+        }
         return wp;
     }
 
     @SuppressWarnings("unused")
     @Cmd(desc = "show debugging particles for a global waypoint by ID or name. Use 'off' (or any unknown wp) to disable", cz=false, argc=-1)
     public void gwpdebug(CallInfo c){
-       NavGraph.GlobalWaypoint wp = getGWP(c);
+       boolean off = String.join(" ", c.getArgs()).trim().equalsIgnoreCase("off");
+       NavGraph.GlobalWaypoint wp = off ? null : getGWP(c);
        Location loc = (wp==null) ? null : GWPToLocation(wp, 2.0);
        Plugin.log("Making particle builder at "+loc);
        makeParticleBuilder(loc);
+       c.msg(wp==null ? "Waypoint particles off" : "Showing particles at "+wp.name());
     }
 
     @SuppressWarnings("unused")
