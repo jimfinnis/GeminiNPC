@@ -74,9 +74,39 @@ public class NavGraphTest {
     public void findsByNameIgnoringCaseOrById() throws Exception {
         NavGraph g = good();
         assertEquals("941c58fb", g.byName("the great hall").id());
-        assertEquals("941c58fb", g.find("  THE GREAT HALL ").id());
-        assertEquals("941c58fb", g.find("941c58fb").id());
-        assertNull(g.find("The Kitchens"));
+        assertEquals("941c58fb", g.find("  THE GREAT HALL ").wp().id());
+        assertEquals("941c58fb", g.find("941c58fb").wp().id());
+        assertTrue(g.find("Does Not Exist").hasError());
+        assertSame(g.byName("The Great Hall"), g.byName(" the GREAT hall "));
+    }
+
+    @Test
+    public void findsByPartOfAName() throws Exception {
+        NavGraph g = good();
+        assertEquals("941c58fb", g.find("great").wp().id());     // any case
+        assertEquals("aa000001", g.find("WEL").wp().id());
+    }
+
+    @Test
+    public void refusesAPartMatchingSeveralOrNothingGiven() throws Exception {
+        NavGraph g = good();
+        NavGraph.FindResult r = g.find("l");    // in "The Great Hall" and "Well"
+        assertTrue(r.hasError());
+        assertNull(r.wp());
+        assertTrue(r.error().contains("The Great Hall") && r.error().contains("Well"), r.error());
+        assertTrue(g.find("   ").hasError());
+        assertTrue(g.find("   ").error().startsWith("Which"), g.find("   ").error());
+    }
+
+    @Test
+    public void anExactNameWinsOverPartsOfOthers() throws Exception {
+        NavGraph g = parse("""
+                {"version": 1, "nodes": [], "edges": [], "waypoints": [
+                  {"id": "1", "name": "Well", "regionWaypoint": false},
+                  {"id": "2", "name": "Old Well", "regionWaypoint": false}]}
+                """);
+        assertEquals("1", g.find("well").wp().id());
+        assertTrue(g.find("wel").hasError());
     }
 
     @Test
@@ -104,7 +134,7 @@ public class NavGraphTest {
     public void emptyGraphHasNothing() {
         NavGraph g = NavGraph.empty();
         assertTrue(g.waypoints.isEmpty());
-        assertNull(g.find("anything"));
+        assertTrue(g.find("anything").hasError());
     }
 
     @Test

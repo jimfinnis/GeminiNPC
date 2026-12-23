@@ -85,7 +85,14 @@ public class Waypoints {
         if(npcWorld!=null && !npcWorld.equals(graph.world))
             throw new Exception("The NPC is in world " + npcWorld + ", but the global waypoints are in "
                     + graph.world);
-        NavGraph.GlobalWaypoint g = graph.find(nameOrId);
+        NavGraph.FindResult r = graph.find(nameOrId);
+
+        if(r.hasError()){
+            throw new Exception(r.error());
+        }
+
+        var g = r.wp();
+
         if(g==null)
             throw new Exception("No global waypoint called " + nameOrId.trim());
         if(globalIds.contains(g.id()))

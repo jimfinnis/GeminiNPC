@@ -924,6 +924,7 @@ public class Plugin extends JavaPlugin implements Listener {
             // no waypoint of that name, so fine to add it
         }
         t.waypoints.add(name, getdesc(c), c.getPlayer().getLocation());
+        t.reset();  // the waypoints are in the system instruction, so start the chat afresh
         c.msg(ChatColor.AQUA+"Waypoint "+name+" added at "+
                 c.getPlayer().getLocation().getBlockX()+","+
                 c.getPlayer().getLocation().getBlockY()+","+
@@ -938,6 +939,7 @@ public class Plugin extends JavaPlugin implements Listener {
         try {
             boolean global = t.waypoints.getWaypoint(name).isGlobal();
             t.waypoints.delete(name);
+            t.reset();  // as in wp
             c.msg(ChatColor.AQUA+(global ? "Global waypoint " : "Waypoint ")+name+" deleted");
         } catch (Waypoints.Exception e) {
             c.msg(ChatColor.RED+"Waypoint path error: "+e.getMessage());
@@ -982,6 +984,8 @@ public class Plugin extends JavaPlugin implements Listener {
             if(refuseGlobal(c, wp))
                 return;
             wp.desc = getdesc(c);
+            t.reset();  // as in wp
+            c.msg(ChatColor.AQUA+"Waypoint "+wp.name+" described");
         } catch (Waypoints.Exception e) {
             c.msg(ChatColor.RED+"Waypoint error: "+e.getMessage());
         }
@@ -1014,25 +1018,25 @@ public class Plugin extends JavaPlugin implements Listener {
     /// Get a global waypoint with a position, by name or ID, from a CallInfo's args (joined with spaces;
     /// case and surrounding spaces are ignored). If there's no such waypoint, or it has no position, tells
     /// the sender why and returns null.
-    private NavGraph.GlobalWaypoint getGWP(CallInfo c){
+    private NavGraph.GlobalWaypoint findGWPWithPos(CallInfo c){
         String wpn = String.join(" ", c.getArgs()).trim();
-        var wp = navGraph.find(wpn);
-        if(wp==null) {
-            c.msg(ChatColor.RED+"No global waypoint called '"+wpn+"' (see gwps)");
+        NavGraph.FindResult r = navGraph.find(wpn);
+        if(r.hasError()){
+            c.msg(ChatColor.RED+r.error());
             return null;
         }
-        if(wp.pos()==null) {
-            c.msg(ChatColor.RED+"Global waypoint "+wp.name()+" has no position");
+        if(r.wp().pos()==null) {
+            c.msg(ChatColor.RED+"Global waypoint "+r.wp().name()+" has no position");
             return null;
         }
-        return wp;
+        return r.wp();
     }
 
     @SuppressWarnings("unused")
     @Cmd(desc = "show debugging particles for a global waypoint by ID or name. Use 'off' (or any unknown wp) to disable", cz=false, argc=-1)
     public void gwpdebug(CallInfo c){
        boolean off = String.join(" ", c.getArgs()).trim().equalsIgnoreCase("off");
-       NavGraph.GlobalWaypoint wp = off ? null : getGWP(c);
+       NavGraph.GlobalWaypoint wp = off ? null : findGWPWithPos(c);
        Location loc = (wp==null) ? null : GWPToLocation(wp, 2.0);
        Plugin.log("Making particle builder at "+loc);
        makeParticleBuilder(loc);
@@ -1042,7 +1046,7 @@ public class Plugin extends JavaPlugin implements Listener {
     @SuppressWarnings("unused")
     @Cmd(desc = "TP to a global waypoint", cz=false, argc=-1, player = true)
     public void gwptp(CallInfo c){
-        NavGraph.GlobalWaypoint wp = getGWP(c);
+        NavGraph.GlobalWaypoint wp = findGWPWithPos(c);
         if(wp!=null){
             c.msg("Teleporting to "+wp.name());
             c.getPlayer().teleport(GWPToLocation(wp,1.5));
@@ -1095,14 +1099,10 @@ public class Plugin extends JavaPlugin implements Listener {
     /// The global waypoint with this name or id, with or without a position, or null (having told the
     /// sender) if there isn't one.
     private NavGraph.GlobalWaypoint findGWP(CallInfo c, String nameOrId){
-        if(nameOrId.isEmpty()){
-            c.msg(ChatColor.RED+"Which global waypoint? See gwps for the list");
-            return null;
-        }
-        NavGraph.GlobalWaypoint g = navGraph.find(nameOrId);
-        if(g==null)
-            c.msg(ChatColor.RED+"No global waypoint called '"+nameOrId+"' (see gwps)");
-        return g;
+        NavGraph.FindResult r = navGraph.find(nameOrId);
+        if(r.hasError())
+            c.msg(ChatColor.RED+r.error());
+        return r.wp();  // wp will be null in error
     }
 
     /// Whether `name` will do as a new name for a global waypoint (`self` being renamed, or null for a new

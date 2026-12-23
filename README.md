@@ -364,6 +364,9 @@ Most of what the context contains is obvious, but here are some notes:
 
 ## Waypoints
 
+See [WAYPOINTS.md](WAYPOINTS.md) for how to work with waypoints, an NPC's own and global ones, from start to finish;
+this section is the reference.
+
 Each NPC has a set of waypoints. Each has a name and a description. The name is used to identify the waypoint, while the
 description is used to provide context to the AI model. The system instruction for the NPC will contain a list of waypoints
 and their descriptions, so the AI model can use them to generate appropriate responses. As noted above, the model will
@@ -400,6 +403,9 @@ them:
 are marked with `*`.
 * `/gemini wpimport <name or id>` - gives the selected NPC a global waypoint, e.g. `/gemini wpimport The Great Hall`.
 Its chat starts afresh, since its waypoints are in its system instruction.
+
+Here and in the other global waypoint commands, part of a name will do if only one name contains it, e.g.
+`/gemini wpimport great hall`. An exact name always wins.
 
 Once imported, a global waypoint works like the NPC's own ones (context, `go`, the `waypoints` template value), but:
 * The NPC's saved data holds only its id, and its name and position come from the navgraph each time it's loaded and on

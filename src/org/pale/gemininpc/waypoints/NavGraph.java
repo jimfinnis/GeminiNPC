@@ -186,15 +186,54 @@ public class NavGraph {
         return byId.get(id);
     }
 
-    /// The waypoint with this name, ignoring case and surrounding spaces, or null.
+    /// The waypoint with this exact name, ignoring case and surrounding spaces, or null.
     public GlobalWaypoint byName(String name) {
         return byName.get(name.trim().toLowerCase());
     }
 
-    /// The waypoint with this name (as `byName`) or else this id, or null.
-    public GlobalWaypoint find(String nameOrId) {
-        GlobalWaypoint w = byName(nameOrId);
-        return w != null ? w : byId(nameOrId.trim());
+    /// Return a List containing the waypoints whose name contains this name (lowercased),
+    /// or matches this ID. In the latter case the list is either empty or has one item.
+    private List<GlobalWaypoint> findList(String nameOrId) {
+        String s = nameOrId.trim().toLowerCase();
+
+        GlobalWaypoint w = byName(s);    // check exact match
+        if(w!=null)
+            return List.of(w);
+
+        w = byId(nameOrId.trim());      // ids are any string, so case matters
+        if(w!=null)
+            return List.of(w);
+
+        return waypoints.stream().filter(wp -> wp.name().toLowerCase().contains(s)).toList();
+    }
+
+    /// At most this many of the names that match are listed when more than one does.
+    private static final int MAX_LISTED = 10;
+
+    public record FindResult(String error, GlobalWaypoint wp){
+        public boolean hasError(){
+            return error != null;
+        }
+    }
+    /// Find a single waypoint containing a name element or matching an ID. Returns a FindResult,
+    /// whose error field is either null or an error string which can be printed.
+    public FindResult find(String nameOrId){
+        nameOrId = nameOrId.trim();
+        if(nameOrId.isEmpty())
+            return new FindResult("Which global waypoint did you want (see gwps)", null);
+
+        List<NavGraph.GlobalWaypoint> wps = findList(nameOrId);
+        if(wps.isEmpty()) {
+            return new FindResult("No global waypoint has ID or has name containing '"+nameOrId+"' (see gwps)", null);
+        }
+        if(wps.size()>1){
+            String wplst=String.join(", ",wps.stream().limit(MAX_LISTED).map(NavGraph.GlobalWaypoint::name).toList());
+            if(wps.size()>MAX_LISTED)
+                wplst += " and " + (wps.size()-MAX_LISTED) + " more";
+            return new FindResult(wps.size()+" waypoints contain that name: "+wplst, null);
+        }
+
+        return new FindResult(null, wps.getFirst());
     }
 
     /// Where a position is on the graph: the nearest point on any edge (the straight lines from node `a`
