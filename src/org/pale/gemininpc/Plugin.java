@@ -46,6 +46,7 @@ import org.pale.gemininpc.quests.QuestStates;
 import org.pale.gemininpc.quests.triggers.TriggerEvent;
 import org.pale.gemininpc.waypoints.NavGraph;
 import org.pale.gemininpc.waypoints.Waypoint;
+import org.pale.gemininpc.waypoints.WaypointEdits;
 import org.pale.gemininpc.waypoints.Waypoints;
 
 
@@ -269,37 +270,89 @@ public class Plugin extends JavaPlugin implements Listener {
     /// All the loaded quests. Replaced with a new registry each time the config is loaded.
     QuestRegistry quests = new QuestRegistry(questStates);
 
-    /// The mapper's navgraph, which holds the global waypoints NPCs can import. Empty if there's no file;
-    /// if a reload can't read it, the one loaded before is kept.
+    /// The global waypoints NPCs can import, and the graph they're on: the mapper's navgraph as loaded
+    /// (`loadedNavGraph`), with the edits made in game that it doesn't show yet (`waypointEdits`) applied
+    /// over it. Use this one, not `loadedNavGraph`, for everything else.
     public NavGraph navGraph = NavGraph.empty();
+
+    /// The mapper's navgraph as loaded from the file. Empty if there's no file; if a reload can't read
+    /// it, the one loaded before is kept.
+    private NavGraph loadedNavGraph = NavGraph.empty();
+
+    /// The edits to global waypoints made in game, kept in `waypoint-edits.json` in the plugin folder for
+    /// the mapper to merge. Null if that file couldn't be loaded, and then `waypointEditsProblem` says why
+    /// and no edits can be made, so the file is left as it is.
+    WaypointEdits waypointEdits = null;
+    private String waypointEditsProblem = null;
 
     /// The name of the world the navgraph's positions are in, which the navgraph itself says.
     public String getNavGraphWorld() {
         return navGraph.world;
     }
 
-    /// Load the navgraph named in the config, if any.
+    private Path waypointEditsPath() {
+        return getDataFolder().toPath().resolve("waypoint-edits.json");
+    }
+
+    /// Load the navgraph named in the config, if any, and the in-game edits to put over it.
     private void loadNavGraph(FileConfiguration c) {
         if (c.contains("navgraph.world"))
             warn("Config navgraph.world is no longer used: the navgraph file says which world it's for");
         String file = c.getString("navgraph.file", null);
         if (file == null) {
-            log("No navgraph.file in the config, so there are no global waypoints");
-            navGraph = NavGraph.empty();
-            return;
+            log("No navgraph.file in the config, so only global waypoints made in game can be used");
+            loadedNavGraph = NavGraph.empty();
+        } else {
+            Path p = Paths.get(file);
+            if (!p.isAbsolute())
+                p = Paths.get(getServer().getWorldContainer().getAbsolutePath(), file);
+            try {
+                loadedNavGraph = NavGraph.load(p);
+                log("Loaded navgraph " + p + " for world " + loadedNavGraph.world + ": "
+                        + loadedNavGraph.waypoints.size() + " global waypoints, " + loadedNavGraph.nodes.size()
+                        + " nodes, " + loadedNavGraph.edges.size() + " edges");
+                if (getServer().getWorld(loadedNavGraph.world) == null)
+                    warn("Navgraph " + p + " is for world " + loadedNavGraph.world + ", which this server doesn't have");
+            } catch (NavGraph.FormatException e) {
+                warn("Navgraph " + p + " not loaded: " + e.getMessage()
+                        + (loadedNavGraph.waypoints.isEmpty() ? "" : "; keeping the one loaded before"));
+            }
         }
-        Path p = Paths.get(file);
-        if (!p.isAbsolute())
-            p = Paths.get(getServer().getWorldContainer().getAbsolutePath(), file);
+        loadWaypointEdits();
+    }
+
+    /// Load `waypoint-edits.json`, drop the edits the loaded navgraph has caught up with, and apply the
+    /// rest over it to make `navGraph`.
+    private void loadWaypointEdits() {
+        Path p = waypointEditsPath();
         try {
-            navGraph = NavGraph.load(p);
-            log("Loaded navgraph " + p + " for world " + navGraph.world + ": " + navGraph.waypoints.size()
-                    + " global waypoints, " + navGraph.nodes.size() + " nodes, " + navGraph.edges.size() + " edges");
-            if (getServer().getWorld(navGraph.world) == null)
-                warn("Navgraph " + p + " is for world " + navGraph.world + ", which this server doesn't have");
+            waypointEdits = WaypointEdits.load(p, loadedNavGraph.world);
+            waypointEditsProblem = null;
+            int dropped = waypointEdits.prune(loadedNavGraph);
+            if (dropped > 0) {
+                log("Dropped " + dropped + " in-game waypoint edits that the navgraph now has");
+                saveWaypointEdits();
+            }
+            if (waypointEdits.size() > 0)
+                log(waypointEdits.size() + " in-game waypoint edits are not in the navgraph yet");
         } catch (NavGraph.FormatException e) {
-            warn("Navgraph " + p + " not loaded: " + e.getMessage()
-                    + (navGraph.waypoints.isEmpty() ? "" : "; keeping the one loaded before"));
+            waypointEdits = null;
+            waypointEditsProblem = p + " can't be used (" + e.getMessage() + "), so global waypoints can't be "
+                    + "edited in game";
+            warn(waypointEditsProblem);
+        }
+        navGraph = waypointEdits == null ? loadedNavGraph : waypointEdits.applyTo(loadedNavGraph);
+    }
+
+    /// Save `waypoint-edits.json`. Returns null, or a message saying why it couldn't be saved.
+    private String saveWaypointEdits() {
+        try {
+            waypointEdits.save(waypointEditsPath());
+            return null;
+        } catch (IOException e) {
+            String msg = "Couldn't save " + waypointEditsPath() + ": " + e.getMessage();
+            warn(msg);
+            return msg;
         }
     }
 
@@ -889,10 +942,12 @@ public class Plugin extends JavaPlugin implements Listener {
         }
     }
 
-    /// Global waypoints come from the mapper's navgraph, so they can't be changed here.
+    /// Global waypoints are shared by every NPC that has them, so they're changed with the gwp commands
+    /// (gwpmove, gwpdesc...), not the NPC ones.
     private static boolean refuseGlobal(CallInfo c, Waypoint wp){
         if(wp.isGlobal())
-            c.msg(ChatColor.RED+"Waypoint "+wp.name+" is a global waypoint: change it in the mapper");
+            c.msg(ChatColor.RED+"Waypoint "+wp.name+" is a global waypoint, shared by every NPC that has it: "
+                    +"change it with gwpmove or gwpdesc");
         return wp.isGlobal();
     }
 
@@ -1004,12 +1059,187 @@ public class Plugin extends JavaPlugin implements Listener {
         for(NavGraph.GlobalWaypoint g: navGraph.waypoints){
             if(!g.name().toLowerCase().contains(text))
                 continue;
+            boolean edited = waypointEdits!=null && waypointEdits.has(g.id());
             c.msg((has.contains(g.id()) ? ChatColor.GREEN+"* " : ChatColor.AQUA+"  ")+g.name()
                     +ChatColor.RESET+" ("+g.id()+") "+(g.pos()==null ? "no position" : g.pos().toString())
-                    +(g.regionWaypoint() ? " [region]" : ""));
+                    +(g.regionWaypoint() ? " [region]" : "")
+                    +(edited ? ChatColor.YELLOW+" [edited in game]" : ""));
             n++;
         }
         c.msg(n+" of "+navGraph.waypoints.size()+" global waypoints");
+        if(waypointEdits!=null && waypointEdits.size()>0)
+            c.msg(ChatColor.YELLOW+""+waypointEdits.size()+" in-game edits are waiting for the mapper to merge them");
+    }
+
+    // --- Editing global waypoints in game (see WaypointEdits and the mapper's INTERFACES.md) ---
+
+    private static final String GWP_EDIT = "gemininpc.gwpedit";
+
+    /// The args joined with spaces and split at the first `=`, each side trimmed: `[before, after]`, with
+    /// `after` null if there's no `=`. Names can have spaces, so `=` separates a name from what follows.
+    private static String[] splitAtEquals(CallInfo c){
+        String s = String.join(" ", c.getArgs());
+        int i = s.indexOf('=');
+        return i<0 ? new String[]{s.trim(), null} : new String[]{s.substring(0,i).trim(), s.substring(i+1).trim()};
+    }
+
+    /// The edits, or null (having told the sender why) if global waypoints can't be edited.
+    private WaypointEdits editsOrRefuse(CallInfo c){
+        if(waypointEdits==null)
+            c.msg(ChatColor.RED+waypointEditsProblem);
+        return waypointEdits;
+    }
+
+    /// The global waypoint with this name or id, with or without a position, or null (having told the
+    /// sender) if there isn't one.
+    private NavGraph.GlobalWaypoint findGWP(CallInfo c, String nameOrId){
+        if(nameOrId.isEmpty()){
+            c.msg(ChatColor.RED+"Which global waypoint? See gwps for the list");
+            return null;
+        }
+        NavGraph.GlobalWaypoint g = navGraph.find(nameOrId);
+        if(g==null)
+            c.msg(ChatColor.RED+"No global waypoint called '"+nameOrId+"' (see gwps)");
+        return g;
+    }
+
+    /// Whether `name` will do as a new name for a global waypoint (`self` being renamed, or null for a new
+    /// one); if not, tells the sender why.
+    private boolean checkGWPName(CallInfo c, String name, NavGraph.GlobalWaypoint self){
+        if(name.isEmpty()){
+            c.msg(ChatColor.RED+"The waypoint needs a name");
+            return false;
+        }
+        NavGraph.GlobalWaypoint other = navGraph.byName(name);
+        if(other!=null && other!=self){
+            c.msg(ChatColor.RED+"There's already a global waypoint called "+other.name());
+            return false;
+        }
+        return true;
+    }
+
+    /// The block the player is standing on, as the navgraph gives positions, or null (having told them)
+    /// if they're not in the navgraph's world.
+    private NavGraph.Pos playerGWPPos(CallInfo c){
+        Location loc = c.getPlayer().getLocation();
+        String world = loc.getWorld()==null ? null : loc.getWorld().getName();
+        if(!getNavGraphWorld().equals(world)){
+            c.msg(ChatColor.RED+"The global waypoints are in world "+getNavGraphWorld()+", and you're not");
+            return null;
+        }
+        return new NavGraph.Pos(loc.getBlockX(), loc.getBlockY()-1, loc.getBlockZ());
+    }
+
+    /// Save the edits and put them over the navgraph, then update the NPCs that have imported waypoint
+    /// `id`: their waypoints, and their chats, since the waypoints are in the system instruction.
+    /// Tells the sender `done`, or that the edit couldn't be saved.
+    private void gwpEdited(CallInfo c, String id, String done){
+        String problem = saveWaypointEdits();
+        navGraph = waypointEdits.applyTo(loadedNavGraph);
+        int npcs = 0;
+        for(NPC npc: chatters){
+            GeminiNPCTrait t = getTraitFor(npc);
+            if(t.waypoints.getGlobalIds().contains(id)){
+                t.resolveGlobalWaypoints();
+                t.reset();
+                npcs++;
+            }
+        }
+        c.msg(ChatColor.AQUA+done+(npcs>0 ? " ("+npcs+" NPCs have it)" : ""));
+        if(problem!=null)
+            c.msg(ChatColor.RED+problem+"; the edit will be lost on a reload or restart");
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc="Make a global waypoint where you're standing", usage="<name> [= <description>]",
+            permission=GWP_EDIT, player=true)
+    public void gwpadd(CallInfo c){
+        WaypointEdits edits = editsOrRefuse(c);
+        if(edits==null)
+            return;
+        String[] a = splitAtEquals(c);
+        NavGraph.Pos pos = playerGWPPos(c);
+        if(pos==null || !checkGWPName(c, a[0], null))
+            return;
+        String id = edits.newId(navGraph, new Random());
+        edits.add(id, a[0], pos, a[1]==null || a[1].isEmpty() ? null : a[1], WaypointEdits.now());
+        gwpEdited(c, id, "Made global waypoint "+a[0]+" ("+id+") at "+pos);
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc="Move a global waypoint to where you're standing", usage="<name>", permission=GWP_EDIT, player=true)
+    public void gwpmove(CallInfo c){
+        WaypointEdits edits = editsOrRefuse(c);
+        if(edits==null)
+            return;
+        NavGraph.GlobalWaypoint g = findGWP(c, String.join(" ", c.getArgs()).trim());
+        NavGraph.Pos pos = g==null ? null : playerGWPPos(c);
+        if(pos==null)
+            return;
+        edits.change(g.id(), null, pos, null, WaypointEdits.now());
+        gwpEdited(c, g.id(), "Moved global waypoint "+g.name()+" to "+pos
+                +(g.regionWaypoint() && g.auto() ? "; it's no longer placed automatically" : ""));
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc="Rename a global waypoint (not a region's)", usage="<name> = <new name>", permission=GWP_EDIT)
+    public void gwprename(CallInfo c){
+        WaypointEdits edits = editsOrRefuse(c);
+        if(edits==null)
+            return;
+        String[] a = splitAtEquals(c);
+        if(a[1]==null){
+            c.msg(ChatColor.RED+"Use gwprename <name> = <new name>");
+            return;
+        }
+        NavGraph.GlobalWaypoint g = findGWP(c, a[0]);
+        if(g==null)
+            return;
+        if(g.regionWaypoint()){
+            c.msg(ChatColor.RED+g.name()+" is a region's waypoint, so it's named after the region");
+            return;
+        }
+        if(!checkGWPName(c, a[1], g))
+            return;
+        edits.change(g.id(), a[1], null, null, WaypointEdits.now());
+        gwpEdited(c, g.id(), "Renamed global waypoint "+g.name()+" to "+a[1]);
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc="Show a global waypoint's description, or with = set it (nothing after = clears it)",
+            usage="<name> [= <description>]", permission=GWP_EDIT)
+    public void gwpdesc(CallInfo c){
+        String[] a = splitAtEquals(c);
+        NavGraph.GlobalWaypoint g = findGWP(c, a[0]);
+        if(g==null)
+            return;
+        if(a[1]==null){
+            c.msg(ChatColor.AQUA+g.name()+": "+ChatColor.RESET+(g.desc().isEmpty() ? "(no description)" : g.desc()));
+            return;
+        }
+        WaypointEdits edits = editsOrRefuse(c);
+        if(edits==null)
+            return;
+        edits.change(g.id(), null, null, a[1], WaypointEdits.now());
+        gwpEdited(c, g.id(), (a[1].isEmpty() ? "Cleared the description of " : "Set the description of ")+g.name());
+    }
+
+    @SuppressWarnings("unused")
+    @Cmd(desc="Delete a global waypoint (not a region's); NPCs that have it lose it", usage="<name>",
+            permission=GWP_EDIT)
+    public void gwpdel(CallInfo c){
+        WaypointEdits edits = editsOrRefuse(c);
+        if(edits==null)
+            return;
+        NavGraph.GlobalWaypoint g = findGWP(c, String.join(" ", c.getArgs()).trim());
+        if(g==null)
+            return;
+        if(g.regionWaypoint()){
+            c.msg(ChatColor.RED+g.name()+" is a region's waypoint, so it can't be deleted while the region exists");
+            return;
+        }
+        edits.delete(g.id(), WaypointEdits.now());
+        gwpEdited(c, g.id(), "Deleted global waypoint "+g.name()+" ("+g.id()+")");
     }
 
     @SuppressWarnings("unused")

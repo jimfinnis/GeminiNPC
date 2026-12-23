@@ -102,10 +102,10 @@ public class Waypoints {
     }
 
     /// Make a waypoint from a global one. The navgraph's positions are the block stood on, ours the block
-    /// the feet are in, hence the `+ 1`. Global waypoints have no description yet.
+    /// the feet are in, hence the `+ 1`.
     private void put(NavGraph.GlobalWaypoint g, String world) {
         NavGraph.Pos p = g.pos();
-        waypoints.put(key(g.name()), new Waypoint(world, g.name(), "", p.x(), p.y() + 1, p.z(), g.id()));
+        waypoints.put(key(g.name()), new Waypoint(world, g.name(), g.desc(), p.x(), p.y() + 1, p.z(), g.id()));
     }
 
     /// Turn the imported ids into waypoints from the graph, replacing any resolved before (so a reload

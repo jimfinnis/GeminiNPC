@@ -405,10 +405,32 @@ Once imported, a global waypoint works like the NPC's own ones (context, `go`, t
 * The NPC's saved data holds only its id, and its name and position come from the navgraph each time it's loaded and on
 `/gemini reload`, so changes made in the mapper reach every NPC that has it. If it's no longer in the navgraph, a warning
 is logged and the NPC keeps the id, so it comes back if the waypoint does.
-* It can't be moved or described with `wploc` and `wpdesc`, and it has no description yet.
+* It's shared, so it can't be moved or described with `wploc` and `wpdesc`: use the commands below, which change it for
+every NPC.
 * It can't have the same name as one of the NPC's own waypoints.
 * Until NPCs can route over the navgraph, `go` refuses one more than 100 blocks away, since the NPC couldn't find its way
 there.
+
+#### Editing global waypoints in game
+
+Players with the `gemininpc.gwpedit` permission (ops by default) can change the global waypoints in game. Names can
+have spaces, so `=` separates a name from what follows it:
+* `/gemini gwpadd <name> [= <description>]` - makes a new global waypoint where you're standing.
+* `/gemini gwpmove <name>` - moves a global waypoint to where you're standing. A region's waypoint moved this way is no
+longer placed automatically.
+* `/gemini gwprename <name> = <new name>` - renames a global waypoint. A region's waypoint is always named after its
+region, so it can't be renamed.
+* `/gemini gwpdesc <name> [= <description>]` - shows a global waypoint's description, or sets it; nothing after the `=`
+clears it.
+* `/gemini gwpdel <name>` - deletes a global waypoint. A region's waypoint can't be deleted. NPCs that had it log a
+warning and keep its id, as above.
+
+An edit takes effect at once, for every NPC that has the waypoint (their chats start afresh). Edits are kept in
+`plugins/GeminiNPC/waypoint-edits.json` until the mapper has merged them into its own files: the mapper reads that file
+each time `waypoints.py` runs, and once a reload or restart loads a `navgraph.json` that has an edit (or a later edit
+made in the mapper's viewer), the edit is dropped from the file. `gwps` marks waypoints with edits still waiting. If
+an edit and one made in the viewer touch the same waypoint, the later one wins. Without the mapper, waypoints made in
+game still work: they just stay in the edits file.
 
 ## Responding to other NPCs
 It can be confusing - and can cause you to run out of LLM usage - if NPCs are free to respond to each other.

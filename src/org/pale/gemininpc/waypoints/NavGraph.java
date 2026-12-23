@@ -11,6 +11,10 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 /// The mapper's `navgraph.json`: the path network NPCs will route on, and the global waypoints linked to
@@ -19,6 +23,9 @@ import java.util.*;
 ///
 /// So far only the waypoints are used (see `Waypoints.resolveGlobals`), but the whole file is read and
 /// checked, ready for routing. Positions are as in the file, the block stood on, so the feet are at `y + 1`.
+///
+/// `Plugin.navGraph` is the file as loaded with the edits made in game applied over it: see
+/// `WaypointEdits.applyTo`, which makes that copy.
 ///
 /// Bukkit-free, so it can be unit tested.
 public class NavGraph {
@@ -52,9 +59,15 @@ public class NavGraph {
 
     /// A global waypoint. `id` is permanent, so it's what to store; `name` is unique but can change. `pos`
     /// is null if the waypoint has no position, and then so are `edge`, `along` and `off`, which link it
-    /// to the graph.
+    /// to the graph. `desc` is the description for NPCs, `""` for none. `modified` is when a person last
+    /// edited it, in the mapper's viewer or in game, or null if no one has.
     public record GlobalWaypoint(String id, String name, Integer region, boolean regionWaypoint, Pos pos,
-                                 boolean auto, Integer edge, Double along, Double off) {}
+                                 boolean auto, String desc, Instant modified,
+                                 Integer edge, Double along, Double off) {}
+
+    /// Where a position is on the graph: the nearest edge (an index into `edges`), how far along it from
+    /// node `a`, and how far the position is from it, all in blocks.
+    public record Link(int edge, double along, double off) {}
 
     /// The Bukkit world (as `World.getName()` gives it) the graph is of. Don't use the graph, or its
     /// waypoints, for an NPC in any other world.
@@ -62,14 +75,20 @@ public class NavGraph {
     public final List<Node> nodes;
     public final List<Edge> edges;
     public final List<GlobalWaypoint> waypoints;
+    /// The ids of waypoints that have been deleted, each with the time it was. `WaypointEdits` uses this to
+    /// tell when an edit made in game has been merged, or beaten by a later one.
+    public final Map<String, Instant> deleted;
     private final Map<String, GlobalWaypoint> byId = new HashMap<>();
     private final Map<String, GlobalWaypoint> byName = new HashMap<>();   // lower-cased names
 
-    private NavGraph(String world, List<Node> nodes, List<Edge> edges, List<GlobalWaypoint> waypoints) {
+    /// The waypoints' ids and names (ignoring case) must be unique.
+    NavGraph(String world, List<Node> nodes, List<Edge> edges, List<GlobalWaypoint> waypoints,
+             Map<String, Instant> deleted) {
         this.world = world;
         this.nodes = List.copyOf(nodes);
         this.edges = List.copyOf(edges);
         this.waypoints = List.copyOf(waypoints);
+        this.deleted = Collections.unmodifiableMap(new HashMap<>(deleted));
         for (GlobalWaypoint w : waypoints) {
             byId.put(w.id(), w);
             byName.put(w.name().toLowerCase(), w);
@@ -78,7 +97,7 @@ public class NavGraph {
 
     /// A graph with nothing in it, used when there's no file.
     public static NavGraph empty() {
-        return new NavGraph(DEFAULT_WORLD, List.of(), List.of(), List.of());
+        return new NavGraph(DEFAULT_WORLD, List.of(), List.of(), List.of(), Map.of());
     }
 
     public static NavGraph load(Path path) throws FormatException {
@@ -90,15 +109,7 @@ public class NavGraph {
     }
 
     public static NavGraph parse(Reader r) throws FormatException {
-        JsonObject root;
-        try {
-            JsonElement e = JsonParser.parseReader(r);
-            if (!e.isJsonObject())
-                throw new FormatException("not a JSON object");
-            root = e.getAsJsonObject();
-        } catch (JsonParseException e) {
-            throw new FormatException("not valid JSON: " + e.getMessage());
-        }
+        JsonObject root = parseObject(r);
 
         int version = getInt(root, "version", "the file");
         if (version != VERSION)
@@ -149,12 +160,25 @@ public class NavGraph {
                     getBoolean(o, "regionWaypoint", where),
                     isNull(o, "pos") ? null : getPos(o, "pos", where),
                     o.has("auto") && getBoolean(o, "auto", where),
+                    isNull(o, "desc") ? "" : getString(o, "desc", where),
+                    isNull(o, "modified") ? null : getTime(o, "modified", where),
                     edge,
                     isNull(o, "along") ? null : getDouble(o, "along", where),
                     isNull(o, "off") ? null : getDouble(o, "off", where)));
         }
 
-        return new NavGraph(world, nodes, edges, waypoints);
+        // a file written before "deleted" was added has none
+        Map<String, Instant> deleted = new HashMap<>();
+        if (!isNull(root, "deleted")) {
+            JsonArray da = getArray(root, "deleted", "the file");
+            for (int i = 0; i < da.size(); i++) {
+                String where = "deleted item " + i;
+                JsonObject o = asObject(da.get(i), where);
+                deleted.put(getString(o, "id", where), getTime(o, "modified", where));
+            }
+        }
+
+        return new NavGraph(world, nodes, edges, waypoints, deleted);
     }
 
     /// The waypoint with this id, or null.
@@ -173,9 +197,66 @@ public class NavGraph {
         return w != null ? w : byId(nameOrId.trim());
     }
 
-    // --- JSON helpers, which say where in the file a problem is ---
+    /// Where a position is on the graph: the nearest point on any edge (the straight lines from node `a`
+    /// through the `via` points to node `b`), or null if there are no edges. The mapper measures against
+    /// the edge's full path, not just its `via` points, so its figures can differ a little; it works them
+    /// out again whenever it writes the file.
+    public Link link(Pos p) {
+        Link best = null;
+        for (int k = 0; k < edges.size(); k++) {
+            Edge e = edges.get(k);
+            List<Pos> pts = new ArrayList<>(e.via().size() + 2);
+            pts.add(nodes.get(e.a()).pos());
+            pts.addAll(e.via());
+            pts.add(nodes.get(e.b()).pos());
+            double along = 0;
+            for (int i = 0; i + 1 < pts.size(); i++) {
+                Pos s = pts.get(i), t = pts.get(i + 1);
+                double dx = t.x() - s.x(), dy = t.y() - s.y(), dz = t.z() - s.z();
+                double len2 = dx * dx + dy * dy + dz * dz;
+                // how far along this segment the nearest point is, 0 to 1
+                double f = len2 == 0 ? 0 : Math.max(0, Math.min(1,
+                        ((p.x() - s.x()) * dx + (p.y() - s.y()) * dy + (p.z() - s.z()) * dz) / len2));
+                double ox = s.x() + f * dx - p.x(), oy = s.y() + f * dy - p.y(), oz = s.z() + f * dz - p.z();
+                double off = Math.sqrt(ox * ox + oy * oy + oz * oz);
+                double len = Math.sqrt(len2);
+                if (best == null || off < best.off())
+                    best = new Link(k, along + f * len, off);
+                along += len;
+            }
+        }
+        return best == null ? null
+                : new Link(best.edge(), round1(best.along()), round1(best.off()));
+    }
 
-    private static boolean isNull(JsonObject o, String key) {
+    private static double round1(double d) {
+        return Math.round(d * 10) / 10.0;
+    }
+
+    /// Parse a time as the shared files write them: UTC, ISO 8601, e.g. `2026-12-23T14:02:11Z`. Fractions
+    /// of a second, and offsets other than `Z`, are accepted too.
+    public static Instant parseTime(String s) throws FormatException {
+        try {
+            return OffsetDateTime.parse(s, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant();
+        } catch (DateTimeParseException e) {
+            throw new FormatException("\"" + s + "\" is not a time like 2026-12-23T14:02:11Z");
+        }
+    }
+
+    // --- JSON helpers, which say where in the file a problem is; WaypointEdits uses them too ---
+
+    static JsonObject parseObject(Reader r) throws FormatException {
+        try {
+            JsonElement e = JsonParser.parseReader(r);
+            if (!e.isJsonObject())
+                throw new FormatException("not a JSON object");
+            return e.getAsJsonObject();
+        } catch (JsonParseException e) {
+            throw new FormatException("not valid JSON: " + e.getMessage());
+        }
+    }
+
+    static boolean isNull(JsonObject o, String key) {
         return !o.has(key) || o.get(key).isJsonNull();
     }
 
@@ -185,27 +266,36 @@ public class NavGraph {
         return o.get(key);
     }
 
-    private static JsonObject asObject(JsonElement e, String where) throws FormatException {
+    static JsonObject asObject(JsonElement e, String where) throws FormatException {
         if (!e.isJsonObject())
             throw new FormatException(where + ": not a JSON object");
         return e.getAsJsonObject();
     }
 
-    private static JsonArray getArray(JsonObject o, String key, String where) throws FormatException {
+    static JsonArray getArray(JsonObject o, String key, String where) throws FormatException {
         JsonElement e = get(o, key, where);
         if (!e.isJsonArray())
             throw new FormatException(where + ": \"" + key + "\" is not a list");
         return e.getAsJsonArray();
     }
 
-    private static String getString(JsonObject o, String key, String where) throws FormatException {
+    static String getString(JsonObject o, String key, String where) throws FormatException {
         JsonElement e = get(o, key, where);
         if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString())
             throw new FormatException(where + ": \"" + key + "\" is not a string");
         return e.getAsString();
     }
 
-    private static boolean getBoolean(JsonObject o, String key, String where) throws FormatException {
+    static Instant getTime(JsonObject o, String key, String where) throws FormatException {
+        String s = getString(o, key, where);
+        try {
+            return parseTime(s);
+        } catch (FormatException e) {
+            throw new FormatException(where + ": \"" + key + "\": " + e.getMessage());
+        }
+    }
+
+    static boolean getBoolean(JsonObject o, String key, String where) throws FormatException {
         JsonElement e = get(o, key, where);
         if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isBoolean())
             throw new FormatException(where + ": \"" + key + "\" is not true or false");
@@ -219,7 +309,7 @@ public class NavGraph {
         return e.getAsDouble();
     }
 
-    private static int getInt(JsonObject o, String key, String where) throws FormatException {
+    static int getInt(JsonObject o, String key, String where) throws FormatException {
         double d = getDouble(o, key, where);
         if (d != Math.rint(d))
             throw new FormatException(where + ": \"" + key + "\" is not a whole number");
@@ -249,7 +339,7 @@ public class NavGraph {
         throw new FormatException(what + " is not three whole numbers [x, y, z]");
     }
 
-    private static Pos getPos(JsonObject o, String key, String where) throws FormatException {
+    static Pos getPos(JsonObject o, String key, String where) throws FormatException {
         return toPos(get(o, key, where), where + ": \"" + key + "\"");
     }
 

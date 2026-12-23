@@ -10,3 +10,8 @@ commands:
     aliases: [gemini]
     usage: /gemini
     permission: gemini
+
+permissions:
+  gemininpc.gwpedit:
+    description: Make, move, rename, describe and delete global waypoints in game
+    default: op
