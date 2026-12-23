@@ -16,6 +16,8 @@ import java.util.logging.Level;
 import net.citizensnpcs.api.npc.NPC;
 import org.bukkit.Bukkit;
 import org.bukkit.Particle;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Listener;
@@ -1119,7 +1121,9 @@ public class Plugin extends JavaPlugin implements Listener {
     }
 
     /// The block the player is standing on, as the navgraph gives positions, or null (having told them)
-    /// if they're not in the navgraph's world.
+    /// if they're not in the navgraph's world or not standing on anything. That's usually the block below
+    /// the feet, but on a block less than a full block high (a dirt path, farmland, a slab, a carpet...)
+    /// the feet are inside the block stood on.
     private NavGraph.Pos playerGWPPos(CallInfo c){
         Location loc = c.getPlayer().getLocation();
         String world = loc.getWorld()==null ? null : loc.getWorld().getName();
@@ -1127,7 +1131,14 @@ public class Plugin extends JavaPlugin implements Listener {
             c.msg(ChatColor.RED+"The global waypoints are in world "+getNavGraphWorld()+", and you're not");
             return null;
         }
-        return new NavGraph.Pos(loc.getBlockX(), loc.getBlockY()-1, loc.getBlockZ());
+        Block floor = loc.getBlock();
+        if(floor.isPassable())
+            floor = floor.getRelative(BlockFace.DOWN);
+        if(floor.isPassable()){
+            c.msg(ChatColor.RED+"Stand on the ground first");
+            return null;
+        }
+        return new NavGraph.Pos(floor.getX(), floor.getY(), floor.getZ());
     }
 
     /// Save the edits and put them over the navgraph, then update the NPCs that have imported waypoint
