@@ -137,6 +137,7 @@ public class Waypoints {
             root.setInt("waypoints."+i+".y", w.y);
             root.setInt("waypoints."+i+".z", w.z);
             root.setString("waypoints."+i+".desc", w.desc);
+            root.setString("waypoints."+i+".world", w.world);
             i++;
         }
         for(i=0; i<globalIds.size(); i++)
