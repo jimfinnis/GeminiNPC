@@ -215,12 +215,26 @@ public class NavGraph {
             return error != null;
         }
     }
-    /// Find a single waypoint containing a name element or matching an ID. Returns a FindResult,
-    /// whose error field is either null or an error string which can be printed.
+    /// Find a single waypoint containing a name element or matching an ID, or by its index in `waypoints`
+    /// written as `#12` (as `gwps` shows it). Returns a FindResult, whose error field is either null or an
+    /// error string which can be printed. An index is only good until the list changes: a deletion, a
+    /// reload or a new navgraph can renumber the waypoints, so never store one.
     public FindResult find(String nameOrId){
         nameOrId = nameOrId.trim();
         if(nameOrId.isEmpty())
             return new FindResult("Which global waypoint did you want (see gwps)", null);
+
+        if(nameOrId.startsWith("#")) {
+            try {
+                int i = Integer.parseInt(nameOrId.substring(1).trim());
+                if(i<0 || i>=waypoints.size())
+                    return new FindResult(waypoints.isEmpty() ? "There are no global waypoints"
+                            : "There's no global waypoint #"+i+": they go from #0 to #"+(waypoints.size()-1), null);
+                return new FindResult(null, waypoints.get(i));
+            } catch (NumberFormatException e) {
+                // not a number, so try it as a name
+            }
+        }
 
         List<NavGraph.GlobalWaypoint> wps = findList(nameOrId);
         if(wps.isEmpty()) {

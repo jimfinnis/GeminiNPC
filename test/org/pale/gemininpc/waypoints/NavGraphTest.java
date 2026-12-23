@@ -99,6 +99,26 @@ public class NavGraphTest {
     }
 
     @Test
+    public void findsByListIndex() throws Exception {
+        NavGraph g = good();
+        assertEquals("941c58fb", g.find("#0").wp().id());
+        assertEquals("aa000001", g.find(" # 1 ").wp().id());
+        String e = g.find("#2").error();
+        assertTrue(e.contains("#0 to #1"), e);
+        assertTrue(g.find("#-1").hasError());
+        assertEquals("There are no global waypoints", NavGraph.empty().find("#0").error());
+    }
+
+    @Test
+    public void aHashNotFollowedByANumberIsAName() throws Exception {
+        NavGraph g = parse("""
+                {"version": 1, "nodes": [], "edges": [], "waypoints": [
+                  {"id": "1", "name": "#1 Pub", "regionWaypoint": false}]}
+                """);
+        assertEquals("1", g.find("#1 pub").wp().id());
+    }
+
+    @Test
     public void anExactNameWinsOverPartsOfOthers() throws Exception {
         NavGraph g = parse("""
                 {"version": 1, "nodes": [], "edges": [], "waypoints": [

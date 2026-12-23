@@ -22,7 +22,7 @@ Once an NPC has a waypoint, of either kind, it is used the same way:
 - **`/gemini go <name>`** sends it there by hand.
 - **`at(name)`** in templates tests whether the NPC is at one.
 
-Waypoint names are matched ignoring case. For a global waypoint you can give its id, or part of its name, so long as only one name contains that part: `wpimport great` finds "The Great Hall". An exact name always wins, so "Well" still finds Well when there is an "Old Well" too.
+Waypoint names are matched ignoring case. For a global waypoint you can give its id, or part of its name, so long as only one name contains that part: `wpimport great` finds "The Great Hall". An exact name always wins, so "Well" still finds Well when there is an "Old Well" too. You can also give a waypoint's number from `gwps`, such as `gwptp #12`. That makes it easy to check them all in turn: `gwptp #0`, `gwptp #1` and so on. The numbers can change after `gwpdel`, a reload or a new navgraph, so list them again after any of those.
 
 The description is what the model knows about a place, so make it count. "The tavern, where the miners drink after their shift" is far better than "tavern".
 
@@ -54,7 +54,7 @@ Without the mapper, waypoints made with `gwpadd` still work: they stay in the ed
 
 ### Finding them
 
-- `gwps [text]` lists the global waypoints, or those whose names contain the text. It shows each one's id and position, and marks:
+- `gwps [text]` lists the global waypoints, or those whose names contain the text. It shows each one's number in the list (`#12`), id and position, and marks:
   - with `*`, those the selected NPC has;
   - with `[region]`, region waypoints;
   - with `[edited in game]`, waypoints whose edits the mapper hasn't merged yet.

@@ -399,13 +399,15 @@ config; the format is described in the mapper's `INTERFACES.md`). Every JCFUtils
 and more can be added in the mapper's viewer. The navgraph covers one world, which it names (`world` if it doesn't), and
 its waypoints can only be given to, and gone to by, NPCs in that world. An NPC doesn't know any of them until it's given
 them:
-* `/gemini gwps [text]` - lists the global waypoints, or those whose names contain the text. Those the selected NPC has
-are marked with `*`.
+* `/gemini gwps [text]` - lists the global waypoints, or those whose names contain the text, each with its number in the
+list, e.g. `#12`. Those the selected NPC has are marked with `*`.
 * `/gemini wpimport <name or id>` - gives the selected NPC a global waypoint, e.g. `/gemini wpimport The Great Hall`.
 Its chat starts afresh, since its waypoints are in its system instruction.
 
 Here and in the other global waypoint commands, part of a name will do if only one name contains it, e.g.
-`/gemini wpimport great hall`. An exact name always wins.
+`/gemini wpimport great hall`. An exact name always wins. A waypoint's number from `gwps` will do too, e.g.
+`/gemini gwptp #12`, which makes it easy to go through them all; the numbers can change after `gwpdel`, a reload or
+a new navgraph, so check `gwps` again after those.
 
 Once imported, a global waypoint works like the NPC's own ones (context, `go`, the `waypoints` template value), but:
 * The NPC's saved data holds only its id, and its name and position come from the navgraph each time it's loaded and on

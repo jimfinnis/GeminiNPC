@@ -1055,18 +1055,19 @@ public class Plugin extends JavaPlugin implements Listener {
 
 
     @SuppressWarnings("unused")
-    @Cmd(desc="List the global waypoints, or those whose names contain the text given; * marks those the "
-            + "current NPC has", usage="[text...]")
+    @Cmd(desc="List the global waypoints with their #numbers, or those whose names contain the text given; "
+            + "* marks those the current NPC has", usage="[text...]")
     public void gwps(CallInfo c){
         String text = String.join(" ", c.getArgs()).trim().toLowerCase();
         GeminiNPCTrait t = c.getCitizen();  // null if no NPC is selected
         List<String> has = t==null ? List.of() : t.waypoints.getGlobalIds();
         int n=0;
-        for(NavGraph.GlobalWaypoint g: navGraph.waypoints){
+        for(int i=0; i<navGraph.waypoints.size(); i++){
+            NavGraph.GlobalWaypoint g = navGraph.waypoints.get(i);
             if(!g.name().toLowerCase().contains(text))
                 continue;
             boolean edited = waypointEdits!=null && waypointEdits.has(g.id());
-            c.msg((has.contains(g.id()) ? ChatColor.GREEN+"* " : ChatColor.AQUA+"  ")+g.name()
+            c.msg(ChatColor.GRAY+"#"+i+" "+(has.contains(g.id()) ? ChatColor.GREEN+"* " : ChatColor.AQUA+"  ")+g.name()
                     +ChatColor.RESET+" ("+g.id()+") "+(g.pos()==null ? "no position" : g.pos().toString())
                     +(g.regionWaypoint() ? " [region]" : "")
                     +(edited ? ChatColor.YELLOW+" [edited in game]" : ""));
@@ -1110,6 +1111,10 @@ public class Plugin extends JavaPlugin implements Listener {
     private boolean checkGWPName(CallInfo c, String name, NavGraph.GlobalWaypoint self){
         if(name.isEmpty()){
             c.msg(ChatColor.RED+"The waypoint needs a name");
+            return false;
+        }
+        if(name.matches("#\\s*\\d+")){
+            c.msg(ChatColor.RED+"A name like "+name+" would be taken as a number in the gwps list");
             return false;
         }
         NavGraph.GlobalWaypoint other = navGraph.byName(name);

@@ -93,8 +93,6 @@ public class Waypoints {
 
         var g = r.wp();
 
-        if(g==null)
-            throw new Exception("No global waypoint called " + nameOrId.trim());
         if(globalIds.contains(g.id()))
             throw new Exception("This NPC already has global waypoint " + g.name());
         if(g.pos()==null)
