@@ -80,6 +80,27 @@ public class NavGraphTest {
     }
 
     @Test
+    public void readsTheWorld() throws Exception {
+        NavGraph g = parse("{\"version\": 1, \"world\": \"world_nether\", " + NODES + EDGES + WAYPOINTS + "}");
+        assertEquals("world_nether", g.world);
+    }
+
+    @Test
+    public void aFileWithNoWorldIsForTheDefaultWorld() throws Exception {
+        assertEquals("world", good().world);
+        assertEquals(NavGraph.DEFAULT_WORLD, parse("{\"version\": 1, \"world\": null, " + NODES + EDGES
+                + WAYPOINTS + "}").world);
+    }
+
+    @Test
+    public void refusesABadWorld() {
+        assertTrue(error("{\"version\": 1, \"world\": 3, " + NODES + EDGES + WAYPOINTS + "}")
+                .contains("\"world\" is not a string"));
+        assertTrue(error("{\"version\": 1, \"world\": \" \", " + NODES + EDGES + WAYPOINTS + "}")
+                .contains("\"world\" is empty"));
+    }
+
+    @Test
     public void emptyGraphHasNothing() {
         NavGraph g = NavGraph.empty();
         assertTrue(g.waypoints.isEmpty());

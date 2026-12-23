@@ -77,9 +77,14 @@ public class Waypoints {
         return Collections.unmodifiableList(globalIds);
     }
 
-    /// Import a global waypoint, found by name or id, and resolve it at once.
+    /// Import a global waypoint, found by name or id, and resolve it at once. Refused if the NPC is in
+    /// another world from the navgraph's, since the navgraph mustn't be used for it.
+    /// @param npcWorld the name of the NPC's world, or null if it isn't known
     /// @return the waypoint imported
-    public NavGraph.GlobalWaypoint importGlobal(NavGraph graph, String nameOrId, String world) throws Exception {
+    public NavGraph.GlobalWaypoint importGlobal(NavGraph graph, String nameOrId, String npcWorld) throws Exception {
+        if(npcWorld!=null && !npcWorld.equals(graph.world))
+            throw new Exception("The NPC is in world " + npcWorld + ", but the global waypoints are in "
+                    + graph.world);
         NavGraph.GlobalWaypoint g = graph.find(nameOrId);
         if(g==null)
             throw new Exception("No global waypoint called " + nameOrId.trim());
@@ -92,7 +97,7 @@ public class Waypoints {
             throw new Exception("This NPC already has a waypoint called " + clash.name
                     + "; delete it first to import the global one");
         globalIds.add(g.id());
-        put(g, world);
+        put(g, graph.world);
         return g;
     }
 
@@ -106,7 +111,7 @@ public class Waypoints {
     /// Turn the imported ids into waypoints from the graph, replacing any resolved before (so a reload
     /// picks up renames and moves). An NPC's own waypoint wins over a global one with the same name.
     /// @return what went wrong, if anything, one line for each id that couldn't be resolved
-    public List<String> resolveGlobals(NavGraph graph, String world) {
+    public List<String> resolveGlobals(NavGraph graph) {
         waypoints.values().removeIf(Waypoint::isGlobal);
         List<String> problems = new ArrayList<>();
         for(String id: globalIds){
@@ -119,7 +124,7 @@ public class Waypoints {
                 problems.add("global waypoint " + g.name() + " (" + id + ") has the same name as one of the "
                         + "NPC's own waypoints, which is used instead");
             else
-                put(g, world);
+                put(g, graph.world);
         }
         return problems;
     }
@@ -179,8 +184,12 @@ public class Waypoints {
         if(w==null)throw new Exception("No such waypoint " + name);
         Navigator navigator = t.getNPC().getNavigator();
         final Location loc = new Location(t.getNPC().getEntity().getWorld(), w.x+0.5, w.y, w.z+0.5);
-        // Until routing over the navgraph is written, a far global waypoint would just fail, so refuse it.
         if(w.isGlobal()){
+            // a global waypoint is in the navgraph's world, and mustn't be used for an NPC in another
+            if(!w.world.equals(loc.getWorld().getName()))
+                throw new Exception("Waypoint " + w.name + " is in world " + w.world + ", but the NPC is in "
+                        + loc.getWorld().getName());
+            // Until routing over the navgraph is written, a far global waypoint would just fail, so refuse it.
             double d = loc.distance(t.getNPC().getEntity().getLocation());
             if(d > DIRECT_RANGE)
                 throw new Exception("Waypoint " + w.name + " is " + (int)d + " blocks away, too far to walk "

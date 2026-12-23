@@ -272,17 +272,16 @@ public class Plugin extends JavaPlugin implements Listener {
     /// The mapper's navgraph, which holds the global waypoints NPCs can import. Empty if there's no file;
     /// if a reload can't read it, the one loaded before is kept.
     public NavGraph navGraph = NavGraph.empty();
-    /// The world the navgraph's positions are in, from the config; null means the first world.
-    private String navGraphWorld = null;
 
-    /// The name of the world the navgraph's positions are in.
+    /// The name of the world the navgraph's positions are in, which the navgraph itself says.
     public String getNavGraphWorld() {
-        return navGraphWorld != null ? navGraphWorld : getServer().getWorlds().get(0).getName();
+        return navGraph.world;
     }
 
     /// Load the navgraph named in the config, if any.
     private void loadNavGraph(FileConfiguration c) {
-        navGraphWorld = c.getString("navgraph.world", null);
+        if (c.contains("navgraph.world"))
+            warn("Config navgraph.world is no longer used: the navgraph file says which world it's for");
         String file = c.getString("navgraph.file", null);
         if (file == null) {
             log("No navgraph.file in the config, so there are no global waypoints");
@@ -294,8 +293,10 @@ public class Plugin extends JavaPlugin implements Listener {
             p = Paths.get(getServer().getWorldContainer().getAbsolutePath(), file);
         try {
             navGraph = NavGraph.load(p);
-            log("Loaded navgraph " + p + ": " + navGraph.waypoints.size() + " global waypoints, "
-                    + navGraph.nodes.size() + " nodes, " + navGraph.edges.size() + " edges");
+            log("Loaded navgraph " + p + " for world " + navGraph.world + ": " + navGraph.waypoints.size()
+                    + " global waypoints, " + navGraph.nodes.size() + " nodes, " + navGraph.edges.size() + " edges");
+            if (getServer().getWorld(navGraph.world) == null)
+                warn("Navgraph " + p + " is for world " + navGraph.world + ", which this server doesn't have");
         } catch (NavGraph.FormatException e) {
             warn("Navgraph " + p + " not loaded: " + e.getMessage()
                     + (navGraph.waypoints.isEmpty() ? "" : "; keeping the one loaded before"));
@@ -929,6 +930,12 @@ public class Plugin extends JavaPlugin implements Listener {
         }
     }
 
+    /// The name of the world an NPC is in (or was last in, if it isn't spawned), or null if that's not known.
+    private static String npcWorldName(GeminiNPCTrait t){
+        Location loc = t.getNPC().getStoredLocation();
+        return loc==null || loc.getWorld()==null ? null : loc.getWorld().getName();
+    }
+
     @SuppressWarnings("unused")
     @Cmd(desc="Give the current NPC a global waypoint from the navgraph, by name or id", usage="[name...]", cz=true)
     public void wpimport(CallInfo c){
@@ -939,7 +946,7 @@ public class Plugin extends JavaPlugin implements Listener {
         String name = String.join(" ", c.getArgs());
         GeminiNPCTrait t = c.getCitizen();
         try {
-            NavGraph.GlobalWaypoint g = t.waypoints.importGlobal(navGraph, name, getNavGraphWorld());
+            NavGraph.GlobalWaypoint g = t.waypoints.importGlobal(navGraph, name, npcWorldName(t));
             t.reset();  // the waypoints are in the system instruction, so start the chat afresh
             c.msg(ChatColor.AQUA+"Imported global waypoint "+g.name()+" ("+g.id()+") at "+g.pos());
         } catch (Waypoints.Exception e) {

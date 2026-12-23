@@ -25,6 +25,9 @@ public class NavGraph {
     /// The only format version this code understands.
     public static final int VERSION = 1;
 
+    /// The world of a file with no `world` field: one written before the field was added (see `INTERFACES.md`).
+    public static final String DEFAULT_WORLD = "world";
+
     /// The file couldn't be read, or isn't a version-1 navgraph. The message says where the problem is.
     public static class FormatException extends Exception {
         public FormatException(String msg) {
@@ -53,13 +56,17 @@ public class NavGraph {
     public record GlobalWaypoint(String id, String name, Integer region, boolean regionWaypoint, Pos pos,
                                  boolean auto, Integer edge, Double along, Double off) {}
 
+    /// The Bukkit world (as `World.getName()` gives it) the graph is of. Don't use the graph, or its
+    /// waypoints, for an NPC in any other world.
+    public final String world;
     public final List<Node> nodes;
     public final List<Edge> edges;
     public final List<GlobalWaypoint> waypoints;
     private final Map<String, GlobalWaypoint> byId = new HashMap<>();
     private final Map<String, GlobalWaypoint> byName = new HashMap<>();   // lower-cased names
 
-    private NavGraph(List<Node> nodes, List<Edge> edges, List<GlobalWaypoint> waypoints) {
+    private NavGraph(String world, List<Node> nodes, List<Edge> edges, List<GlobalWaypoint> waypoints) {
+        this.world = world;
         this.nodes = List.copyOf(nodes);
         this.edges = List.copyOf(edges);
         this.waypoints = List.copyOf(waypoints);
@@ -71,7 +78,7 @@ public class NavGraph {
 
     /// A graph with nothing in it, used when there's no file.
     public static NavGraph empty() {
-        return new NavGraph(List.of(), List.of(), List.of());
+        return new NavGraph(DEFAULT_WORLD, List.of(), List.of(), List.of());
     }
 
     public static NavGraph load(Path path) throws FormatException {
@@ -97,6 +104,10 @@ public class NavGraph {
         if (version != VERSION)
             throw new FormatException("format version " + version + ", but only version " + VERSION
                     + " is understood");
+
+        String world = isNull(root, "world") ? DEFAULT_WORLD : getString(root, "world", "the file");
+        if (world.isBlank())
+            throw new FormatException("the file: \"world\" is empty");
 
         List<Node> nodes = new ArrayList<>();
         JsonArray na = getArray(root, "nodes", "the file");
@@ -143,7 +154,7 @@ public class NavGraph {
                     isNull(o, "off") ? null : getDouble(o, "off", where)));
         }
 
-        return new NavGraph(nodes, edges, waypoints);
+        return new NavGraph(world, nodes, edges, waypoints);
     }
 
     /// The waypoint with this id, or null.

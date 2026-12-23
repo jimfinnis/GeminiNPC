@@ -36,11 +36,10 @@ tools:
 
 # The navgraph made by the mapper: the paths through the world, and the global waypoints that
 # NPCs can be given with /gemini wpimport. Without a file there are no global waypoints.
+# The file says which world it's for, and its waypoints can't be given to NPCs in other worlds.
 navgraph:
     # relative paths are from the server directory, like the directories above
     file: plugins/GeminiNPC/navgraph.json
-    # the world the navgraph's positions are in; the first world if not given
-    #world: world
 
 # Groups of NPCs, which quests can name instead of a single NPC (e.g. spreads-to: [nuns]).
 # Each member is an NPC's name, or a persona, which puts every NPC with that persona in

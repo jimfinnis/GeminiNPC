@@ -393,7 +393,9 @@ Waypoint names are matched ignoring case.
 
 Global waypoints are shared places, made by the mapper and read from its `navgraph.json` (set `navgraph.file` in the
 config; the format is described in the mapper's `INTERFACES.md`). Every JCFUtils region has one, named after the region,
-and more can be added in the mapper's viewer. An NPC doesn't know any of them until it's given them:
+and more can be added in the mapper's viewer. The navgraph covers one world, which it names (`world` if it doesn't), and
+its waypoints can only be given to, and gone to by, NPCs in that world. An NPC doesn't know any of them until it's given
+them:
 * `/gemini gwps [text]` - lists the global waypoints, or those whose names contain the text. Those the selected NPC has
 are marked with `*`.
 * `/gemini wpimport <name or id>` - gives the selected NPC a global waypoint, e.g. `/gemini wpimport The Great Hall`.

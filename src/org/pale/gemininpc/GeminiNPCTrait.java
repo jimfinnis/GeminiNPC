@@ -270,7 +270,7 @@ public class GeminiNPCTrait extends Trait {
     /// Turn the ids of the global waypoints this NPC has imported into waypoints, from the plugin's navgraph.
     /// Done on load, and again on reload in case the navgraph has changed.
     public void resolveGlobalWaypoints() {
-        for(String problem: waypoints.resolveGlobals(plugin.navGraph, plugin.getNavGraphWorld()))
+        for(String problem: waypoints.resolveGlobals(plugin.navGraph))
             Plugin.warn("NPC " + npc.getName() + ": " + problem);
     }
 
